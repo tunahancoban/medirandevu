@@ -48,6 +48,15 @@ public class AppointmentController {
                 appointmentService.cancel(id, currentUserId(authentication), isAdmin(authentication)));
     }
 
+    // The logged-in doctor's appointments: one day with ?date=2026-12-08, otherwise upcoming active ones
+    @GetMapping("/doctor/me")
+    @PreAuthorize("hasRole('DOCTOR')")
+    public ResponseEntity<List<AppointmentResponse>> getMyDoctorAppointments(
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate date,
+            Authentication authentication) {
+        return ResponseEntity.ok(appointmentService.getDoctorAppointments(currentUserId(authentication), date));
+    }
+
     // Public (allowed in SecurityConfig): free slots of a doctor on one day,
     // e.g. /api/appointments/availability?doctorId=1&date=2026-12-07
     @GetMapping("/availability")

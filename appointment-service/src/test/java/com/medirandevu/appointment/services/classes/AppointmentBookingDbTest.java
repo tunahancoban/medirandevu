@@ -49,7 +49,7 @@ class AppointmentBookingDbTest {
 
     private void slotIsValid(long doctorId, LocalDateTime start, int minutes) {
         when(doctorClient.validateSlot(eq(doctorId), eq(start)))
-                .thenReturn(new SlotValidationResponse(true, start, start.plusMinutes(minutes), null));
+                .thenReturn(new SlotValidationResponse(true, start, start.plusMinutes(minutes), null, 4L));
     }
 
     private void book(long patientId, long doctorId, LocalDateTime start) {
@@ -75,6 +75,15 @@ class AppointmentBookingDbTest {
         assertThatThrownBy(() -> book(PATIENT, OTHER_DOCTOR, AT_9.plusMinutes(15)))
                 .isInstanceOf(SlotAlreadyBookedException.class)
                 .hasMessage("Bu saatte başka bir randevunuz var");
+    }
+
+    @Test
+    void doctorSeesBookingThroughStoredDoctorUserId() {
+        slotIsValid(DOCTOR, AT_9, 30);
+        book(PATIENT, DOCTOR, AT_9);
+
+        assertThat(service.getDoctorAppointments(4L, AT_9.toLocalDate()))
+                .extracting(r -> r.id()).contains(created.getFirst());
     }
 
     @Test

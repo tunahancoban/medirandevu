@@ -13,5 +13,7 @@ public interface AppointmentService {
     List<AppointmentResponse> getMyAppointments(Long patientId);
     AppointmentResponse cancel(Long id, Long userId, boolean isAdmin);
     List<AvailableSlotResponse> getAvailability(Long doctorId, LocalDate date);
+    // date == null: upcoming active appointments; otherwise all appointments of that day
+    List<AppointmentResponse> getDoctorAppointments(Long doctorUserId, LocalDate date);
 
 }

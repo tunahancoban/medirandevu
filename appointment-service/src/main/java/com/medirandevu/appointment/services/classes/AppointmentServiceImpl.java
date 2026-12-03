@@ -45,11 +45,16 @@ public class AppointmentServiceImpl implements AppointmentService {
         if (!slot.valid()) {
             throw new SlotNotAvailableException(slot.reason());
         }
+        if (slot.doctorUserId() == null) {
+            // doctor-service is older than this contract; without it the doctor could never see the booking
+            throw new IllegalStateException("doctor-service did not return doctorUserId for doctor " + request.doctorId());
+        }
 
         // 2) Times come from doctor-service, never from the client
         Appointment appointment = Appointment.builder()
                 .patientId(patientId)
                 .doctorId(request.doctorId())
+                .doctorUserId(slot.doctorUserId())
                 .startTime(slot.start())
                 .endTime(slot.end())
                 .status(AppointmentStatus.BOOKED)
@@ -108,6 +113,16 @@ public class AppointmentServiceImpl implements AppointmentService {
         return slots.stream()
                 .filter(slot -> booked.stream().noneMatch(a -> overlaps(slot, a)))
                 .toList();
+    }
+
+    @Override
+    public List<AppointmentResponse> getDoctorAppointments(Long doctorUserId, LocalDate date) {
+        List<Appointment> appointments = (date == null)
+                ? appointmentRepository.findAllByDoctorUserIdAndStatusAndStartTimeGreaterThanEqualOrderByStartTimeAsc(
+                        doctorUserId, AppointmentStatus.BOOKED, LocalDateTime.now(clock))
+                : appointmentRepository.findAllByDoctorUserIdAndStartTimeGreaterThanEqualAndStartTimeLessThanOrderByStartTimeAsc(
+                        doctorUserId, date.atStartOfDay(), date.plusDays(1).atStartOfDay());
+        return appointments.stream().map(this::toResponse).toList();
     }
 
     // [slot.start, slot.end) and [a.start, a.end) share at least one moment

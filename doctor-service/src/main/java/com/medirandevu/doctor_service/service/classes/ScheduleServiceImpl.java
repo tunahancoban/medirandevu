@@ -76,14 +76,16 @@ public class ScheduleServiceImpl implements ScheduleService {
     // Unknown doctor is still 404; an inactive doctor is a normal "no" so the caller can show the reason
     @Override
     public SlotValidationResponse validateSlot(Long doctorId, LocalDateTime start) {
-        ensureDoctorExists(doctorId);
-        if (!doctorRepository.existsByIdAndActiveTrue(doctorId)) {
+        // One query gives existence, active flag and the user id that goes into the answer
+        Doctor doctor = doctorRepository.findById(doctorId)
+                .orElseThrow(() -> new ResourceNotFoundException("Doktor bulunamadı: " + doctorId));
+        if (!doctor.isActive()) {
             return SlotValidationResponse.invalid(start, "Doktor aktif değil");
         }
         return freeSlots(doctorId, start.toLocalDate()).stream()
                 .filter(slot -> slot.start().equals(start))
                 .findFirst()
-                .map(slot -> SlotValidationResponse.ok(slot.start(), slot.end()))
+                .map(slot -> SlotValidationResponse.ok(slot.start(), slot.end(), doctor.getUserId()))
                 .orElseGet(() -> SlotValidationResponse.invalid(start, "Bu saatte başlayan uygun bir slot yok"));
     }
 

@@ -131,13 +131,14 @@ class DoctorControllerTest {
     void validateSlot_parsesIsoDateTime() throws Exception {
         LocalDateTime start = LocalDateTime.of(2026, 12, 7, 9, 0);
         when(scheduleService.validateSlot(1L, start))
-                .thenReturn(SlotValidationResponse.ok(start, start.plusMinutes(30)));
+                .thenReturn(SlotValidationResponse.ok(start, start.plusMinutes(30), 4L));
 
         mockMvc.perform(get("/api/doctors/1/slots/validate").param("start", "2026-12-07T09:00"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.valid").value(true))
                 .andExpect(jsonPath("$.start").value("2026-12-07T09:00:00"))
-                .andExpect(jsonPath("$.end").value("2026-12-07T09:30:00"));
+                .andExpect(jsonPath("$.end").value("2026-12-07T09:30:00"))
+                .andExpect(jsonPath("$.doctorUserId").value(4));
     }
 
     @Test

@@ -168,6 +168,33 @@ class AppointmentControllerTest {
         mockMvc.perform(as(patch("/api/appointments/5/cancel"), 10, "PATIENT")).andExpect(status().isNotFound());
     }
 
+    // ---------- GET /api/appointments/doctor/me ----------
+
+    @Test
+    void doctorMe_usesDoctorUserIdFromHeader() throws Exception {
+        when(appointmentService.getDoctorAppointments(4L, null)).thenReturn(List.of(BOOKED));
+
+        mockMvc.perform(as(get("/api/appointments/doctor/me"), 4, "DOCTOR"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].id").value(5));
+    }
+
+    @Test
+    void doctorMe_passesOptionalDate() throws Exception {
+        LocalDate date = LocalDate.of(2099, 1, 5);
+        when(appointmentService.getDoctorAppointments(4L, date)).thenReturn(List.of());
+
+        mockMvc.perform(as(get("/api/appointments/doctor/me").param("date", "2099-01-05"), 4, "DOCTOR"))
+                .andExpect(status().isOk());
+        verify(appointmentService).getDoctorAppointments(4L, date);
+    }
+
+    @Test
+    void doctorMe_patientIs403() throws Exception {
+        mockMvc.perform(as(get("/api/appointments/doctor/me"), 10, "PATIENT")).andExpect(status().isForbidden());
+        verifyNoInteractions(appointmentService);
+    }
+
     // ---------- GET /api/appointments/availability ----------
 
     @Test

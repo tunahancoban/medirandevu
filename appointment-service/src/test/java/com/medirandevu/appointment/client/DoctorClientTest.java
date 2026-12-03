@@ -53,13 +53,14 @@ class DoctorClientTest {
 
     @Test
     void validateSlot_sendsIsoDateTimeAndReadsResponse() {
-        nextBody.set("{\"valid\":true,\"start\":\"2026-12-07T09:00:00\",\"end\":\"2026-12-07T09:30:00\",\"reason\":null}");
+        nextBody.set("{\"valid\":true,\"start\":\"2026-12-07T09:00:00\",\"end\":\"2026-12-07T09:30:00\",\"reason\":null,\"doctorUserId\":4}");
 
         SlotValidationResponse response = doctorClient.validateSlot(1L, LocalDateTime.of(2026, 12, 7, 9, 0));
 
         assertThat(lastUri.get()).isEqualTo("/api/doctors/1/slots/validate?start=2026-12-07T09:00:00");
         assertThat(response.valid()).isTrue();
         assertThat(response.end()).isEqualTo(LocalDateTime.of(2026, 12, 7, 9, 30));
+        assertThat(response.doctorUserId()).isEqualTo(4L);
     }
 
     @Test

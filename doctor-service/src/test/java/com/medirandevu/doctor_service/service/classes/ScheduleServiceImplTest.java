@@ -326,8 +326,7 @@ class ScheduleServiceImplTest {
         Schedule friday = schedule(FRIDAY, LocalTime.of(9, 0), LocalTime.of(12, 0), 30);
         friday.setBreakStart(LocalTime.of(10, 0));
         friday.setBreakEnd(LocalTime.of(10, 30));
-        when(doctorRepository.existsById(1L)).thenReturn(true);
-        when(doctorRepository.existsByIdAndActiveTrue(1L)).thenReturn(true);
+        when(doctorRepository.findById(1L)).thenReturn(Optional.of(doctor));   // active, userId 7
         lenient().when(scheduleRepository.findByDoctorIdAndDayOfWeek(1L, FRIDAY)).thenReturn(Optional.of(friday));
     }
 
@@ -336,7 +335,7 @@ class ScheduleServiceImplTest {
         activeDoctorWorkingFriday();
 
         assertThat(scheduleService.validateSlot(1L, FRI.atTime(9, 30)))
-                .isEqualTo(SlotValidationResponse.ok(FRI.atTime(9, 30), FRI.atTime(10, 0)));
+                .isEqualTo(SlotValidationResponse.ok(FRI.atTime(9, 30), FRI.atTime(10, 0), 7L));
     }
 
     @Test
@@ -353,6 +352,7 @@ class ScheduleServiceImplTest {
         SlotValidationResponse result = scheduleService.validateSlot(1L, FRI.atTime(9, 10));
         assertThat(result.valid()).isFalse();
         assertThat(result.end()).isNull();
+        assertThat(result.doctorUserId()).isNull();
         assertThat(result.reason()).isNotBlank();
     }
 
@@ -391,8 +391,8 @@ class ScheduleServiceImplTest {
 
     @Test
     void validateSlot_inactiveDoctorIsInvalidNotNotFound() {
-        when(doctorRepository.existsById(1L)).thenReturn(true);
-        when(doctorRepository.existsByIdAndActiveTrue(1L)).thenReturn(false);
+        when(doctorRepository.findById(1L))
+                .thenReturn(Optional.of(Doctor.builder().id(1L).userId(7L).active(false).build()));
 
         SlotValidationResponse result = scheduleService.validateSlot(1L, FRI.atTime(9, 0));
         assertThat(result.valid()).isFalse();
@@ -402,7 +402,7 @@ class ScheduleServiceImplTest {
 
     @Test
     void validateSlot_unknownDoctorIsNotFound() {
-        when(doctorRepository.existsById(99L)).thenReturn(false);
+        when(doctorRepository.findById(99L)).thenReturn(Optional.empty());
 
         assertThatThrownBy(() -> scheduleService.validateSlot(99L, FRI.atTime(9, 0)))
                 .isInstanceOf(ResourceNotFoundException.class);

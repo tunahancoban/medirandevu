@@ -54,7 +54,7 @@ class AppointmentServiceImplTest {
     }
 
     private static Appointment appointment(Long id, Long patientId, LocalDateTime start, LocalDateTime end) {
-        return Appointment.builder().id(id).patientId(patientId).doctorId(1L)
+        return Appointment.builder().id(id).patientId(patientId).doctorId(1L).doctorUserId(4L)
                 .startTime(start).endTime(end).createdAt(NOW).build();
     }
 
@@ -62,7 +62,7 @@ class AppointmentServiceImplTest {
 
     @Test
     void book_savesWithTimesFromDoctorServiceAndReturnsIt() {
-        when(doctorClient.validateSlot(1L, START)).thenReturn(new SlotValidationResponse(true, START, END, null));
+        when(doctorClient.validateSlot(1L, START)).thenReturn(new SlotValidationResponse(true, START, END, null, 4L));
         when(appointmentRepository.saveAndFlush(any())).thenAnswer(inv -> {
             Appointment a = inv.getArgument(0);
             a.setId(42L);
@@ -75,6 +75,7 @@ class AppointmentServiceImplTest {
         verify(appointmentRepository).saveAndFlush(captor.capture());
         Appointment saved = captor.getValue();
         assertThat(saved.getPatientId()).isEqualTo(10L);
+        assertThat(saved.getDoctorUserId()).isEqualTo(4L);     // from doctor-service, for /doctor/me
         assertThat(saved.getEndTime()).isEqualTo(END);          // end comes from doctor-service
         assertThat(saved.getStatus()).isEqualTo(AppointmentStatus.BOOKED);
         assertThat(saved.getCreatedAt()).isEqualTo(NOW);         // from the injected clock
@@ -85,7 +86,7 @@ class AppointmentServiceImplTest {
     @Test
     void book_invalidSlotIs422WithDoctorServiceReason() {
         when(doctorClient.validateSlot(1L, START))
-                .thenReturn(new SlotValidationResponse(false, START, null, "Doktor aktif değil"));
+                .thenReturn(new SlotValidationResponse(false, START, null, "Doktor aktif değil", null));
 
         assertThatThrownBy(() -> service.book(10L, new CreateAppointmentRequest(1L, START)))
                 .isInstanceOf(SlotNotAvailableException.class)
@@ -122,7 +123,7 @@ class AppointmentServiceImplTest {
 
     @Test
     void book_overlapConstraintBecomesSlotAlreadyBooked() {
-        when(doctorClient.validateSlot(1L, START)).thenReturn(new SlotValidationResponse(true, START, END, null));
+        when(doctorClient.validateSlot(1L, START)).thenReturn(new SlotValidationResponse(true, START, END, null, 4L));
         when(appointmentRepository.saveAndFlush(any())).thenThrow(new DataIntegrityViolationException("insert",
                 new SQLException("conflicting key value violates exclusion constraint \"ex_doctor_no_overlap\"")));
 
@@ -133,12 +134,21 @@ class AppointmentServiceImplTest {
 
     @Test
     void book_otherIntegrityErrorIsRethrownAsIs() {
-        when(doctorClient.validateSlot(1L, START)).thenReturn(new SlotValidationResponse(true, START, END, null));
+        when(doctorClient.validateSlot(1L, START)).thenReturn(new SlotValidationResponse(true, START, END, null, 4L));
         DataIntegrityViolationException other = new DataIntegrityViolationException("insert",
                 new SQLException("violates check constraint \"chk_appointment_time\""));
         when(appointmentRepository.saveAndFlush(any())).thenThrow(other);
 
         assertThatThrownBy(() -> service.book(10L, new CreateAppointmentRequest(1L, START))).isSameAs(other);
+    }
+
+    @Test
+    void book_missingDoctorUserIdIsRejectedBeforeSaving() {
+        when(doctorClient.validateSlot(1L, START)).thenReturn(new SlotValidationResponse(true, START, END, null, null));
+
+        assertThatThrownBy(() -> service.book(10L, new CreateAppointmentRequest(1L, START)))
+                .isInstanceOf(IllegalStateException.class);
+        verifyNoInteractions(appointmentRepository);
     }
 
     // ---------- getMyAppointments ----------
@@ -247,5 +257,24 @@ class AppointmentServiceImplTest {
 
         assertThatThrownBy(() -> service.getAvailability(1L, MONDAY))
                 .isInstanceOf(ResourceNotFoundException.class);
+    }
+
+    // ---------- getDoctorAppointments ----------
+
+    @Test
+    void getDoctorAppointments_withoutDateReturnsUpcomingBookedFromNow() {
+        when(appointmentRepository.findAllByDoctorUserIdAndStatusAndStartTimeGreaterThanEqualOrderByStartTimeAsc(
+                4L, AppointmentStatus.BOOKED, NOW)).thenReturn(List.of(appointment(5L, 10L, START, END)));
+
+        assertThat(service.getDoctorAppointments(4L, null)).extracting(AppointmentResponse::id).containsExactly(5L);
+    }
+
+    @Test
+    void getDoctorAppointments_withDateReturnsThatWholeDay() {
+        when(appointmentRepository.findAllByDoctorUserIdAndStartTimeGreaterThanEqualAndStartTimeLessThanOrderByStartTimeAsc(
+                4L, MONDAY.atStartOfDay(), MONDAY.plusDays(1).atStartOfDay()))
+                .thenReturn(List.of(appointment(5L, 10L, START, END)));
+
+        assertThat(service.getDoctorAppointments(4L, MONDAY)).hasSize(1);
     }
 }

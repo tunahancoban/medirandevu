@@ -15,4 +15,12 @@ public interface AppointmentRepository extends JpaRepository<Appointment, Long> 
     // Appointments of a doctor starting in [from, to); used for one day's availability
     List<Appointment> findAllByDoctorIdAndStatusAndStartTimeGreaterThanEqualAndStartTimeLessThan(
             Long doctorId, AppointmentStatus status, LocalDateTime from, LocalDateTime to);
+
+    // GET /doctor/me?date=...: everything on one day, cancelled included, in time order
+    List<Appointment> findAllByDoctorUserIdAndStartTimeGreaterThanEqualAndStartTimeLessThanOrderByStartTimeAsc(
+            Long doctorUserId, LocalDateTime from, LocalDateTime to);
+
+    // GET /doctor/me without a date: active appointments from now on, in time order
+    List<Appointment> findAllByDoctorUserIdAndStatusAndStartTimeGreaterThanEqualOrderByStartTimeAsc(
+            Long doctorUserId, AppointmentStatus status, LocalDateTime from);
 }

@@ -28,6 +28,10 @@ public class Appointment {
     @Column(name = "doctor_id", nullable = false, updatable = false)
     private Long doctorId;
 
+    // auth-service user id of the doctor, from slot validation; matches X-User-Id of the logged-in doctor
+    @Column(name = "doctor_user_id", nullable = false, updatable = false)
+    private Long doctorUserId;
+
     // Local time (Europe/Istanbul), the same clock doctor-service builds slots with
     @Column(name = "start_time", nullable = false, updatable = false)
     private LocalDateTime startTime;
