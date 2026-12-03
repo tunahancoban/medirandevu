@@ -14,6 +14,7 @@ import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.*;
 
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.util.List;
 
 @RestController
@@ -47,6 +48,15 @@ public class DoctorController {
             @PathVariable Long id,
             @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate date) {
         return ResponseEntity.ok(scheduleService.getSlots(id, date));
+    }
+
+    // Used by appointment-service before booking, e.g. /api/doctors/1/slots/validate?start=2026-12-07T09:00
+    // 404 only when the doctor does not exist; every other problem is 200 with valid=false and a reason
+    @GetMapping("/{id}/slots/validate")
+    public ResponseEntity<SlotValidationResponse> validateSlots(
+            @PathVariable Long id,
+            @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) LocalDateTime start) {
+        return ResponseEntity.ok(scheduleService.validateSlot(id,start));
     }
 
     @PostMapping("/{id}")

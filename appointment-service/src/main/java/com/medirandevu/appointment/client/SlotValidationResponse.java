@@ -1,4 +1,10 @@
 package com.medirandevu.appointment.client;
 
-public class SlotValidationResponse {
-}
+
+import java.time.LocalDateTime;
+
+public record SlotValidationResponse(
+        boolean valid,
+        LocalDateTime start,
+        LocalDateTime end,
+        String reason) {}

@@ -3,6 +3,7 @@ package com.medirandevu.doctor_service.service.classes;
 import com.medirandevu.doctor_service.dto.ScheduleRequest;
 import com.medirandevu.doctor_service.dto.ScheduleResponse;
 import com.medirandevu.doctor_service.dto.SlotResponse;
+import com.medirandevu.doctor_service.dto.SlotValidationResponse;
 import com.medirandevu.doctor_service.dto.WeeklyScheduleRequest;
 import com.medirandevu.doctor_service.entity.Doctor;
 import com.medirandevu.doctor_service.entity.Schedule;
@@ -314,5 +315,96 @@ class ScheduleServiceImplTest {
                 schedule(THURSDAY, LocalTime.of(8, 0), LocalTime.of(10, 0), 30)));
 
         assertThat(scheduleService.getSlots(1L, TODAY)).isEmpty();
+    }
+
+    // ---------- validateSlot ----------
+
+    // Friday after the fixed "now": 09:00-12:00 with 30-min slots and a 10:00-10:30 break
+    private static final LocalDate FRI = TODAY.plusDays(1);
+
+    private void activeDoctorWorkingFriday() {
+        Schedule friday = schedule(FRIDAY, LocalTime.of(9, 0), LocalTime.of(12, 0), 30);
+        friday.setBreakStart(LocalTime.of(10, 0));
+        friday.setBreakEnd(LocalTime.of(10, 30));
+        when(doctorRepository.existsById(1L)).thenReturn(true);
+        when(doctorRepository.existsByIdAndActiveTrue(1L)).thenReturn(true);
+        lenient().when(scheduleRepository.findByDoctorIdAndDayOfWeek(1L, FRIDAY)).thenReturn(Optional.of(friday));
+    }
+
+    @Test
+    void validateSlot_acceptsSlotStartAndReturnsItsEnd() {
+        activeDoctorWorkingFriday();
+
+        assertThat(scheduleService.validateSlot(1L, FRI.atTime(9, 30)))
+                .isEqualTo(SlotValidationResponse.ok(FRI.atTime(9, 30), FRI.atTime(10, 0)));
+    }
+
+    @Test
+    void validateSlot_acceptsFirstSlotAfterBreak() {
+        activeDoctorWorkingFriday();
+
+        assertThat(scheduleService.validateSlot(1L, FRI.atTime(10, 30)).valid()).isTrue();
+    }
+
+    @Test
+    void validateSlot_rejectsTimeOffTheSlotGrid() {
+        activeDoctorWorkingFriday();
+
+        SlotValidationResponse result = scheduleService.validateSlot(1L, FRI.atTime(9, 10));
+        assertThat(result.valid()).isFalse();
+        assertThat(result.end()).isNull();
+        assertThat(result.reason()).isNotBlank();
+    }
+
+    @Test
+    void validateSlot_rejectsStartInsideBreak() {
+        activeDoctorWorkingFriday();
+
+        assertThat(scheduleService.validateSlot(1L, FRI.atTime(10, 0)).valid()).isFalse();
+    }
+
+    @Test
+    void validateSlot_rejectsSlotThatAlreadyStarted() {
+        activeDoctorWorkingFriday();
+        Schedule thursday = schedule(THURSDAY, LocalTime.of(9, 0), LocalTime.of(12, 0), 30);
+        when(scheduleRepository.findByDoctorIdAndDayOfWeek(1L, THURSDAY)).thenReturn(Optional.of(thursday));
+
+        // "now" is 10:10 today: 10:00 already started, 10:30 is still bookable
+        assertThat(scheduleService.validateSlot(1L, TODAY.atTime(10, 0)).valid()).isFalse();
+        assertThat(scheduleService.validateSlot(1L, TODAY.atTime(10, 30)).valid()).isTrue();
+    }
+
+    @Test
+    void validateSlot_rejectsPastDay() {
+        activeDoctorWorkingFriday();
+
+        assertThat(scheduleService.validateSlot(1L, TODAY.minusDays(6).atTime(9, 0)).valid()).isFalse();
+    }
+
+    @Test
+    void validateSlot_rejectsDayWithoutSchedule() {
+        activeDoctorWorkingFriday();
+        when(scheduleRepository.findByDoctorIdAndDayOfWeek(1L, SATURDAY)).thenReturn(Optional.empty());
+
+        assertThat(scheduleService.validateSlot(1L, FRI.plusDays(1).atTime(9, 0)).valid()).isFalse();
+    }
+
+    @Test
+    void validateSlot_inactiveDoctorIsInvalidNotNotFound() {
+        when(doctorRepository.existsById(1L)).thenReturn(true);
+        when(doctorRepository.existsByIdAndActiveTrue(1L)).thenReturn(false);
+
+        SlotValidationResponse result = scheduleService.validateSlot(1L, FRI.atTime(9, 0));
+        assertThat(result.valid()).isFalse();
+        assertThat(result.reason()).contains("aktif değil");
+        verifyNoInteractions(scheduleRepository);
+    }
+
+    @Test
+    void validateSlot_unknownDoctorIsNotFound() {
+        when(doctorRepository.existsById(99L)).thenReturn(false);
+
+        assertThatThrownBy(() -> scheduleService.validateSlot(99L, FRI.atTime(9, 0)))
+                .isInstanceOf(ResourceNotFoundException.class);
     }
 }

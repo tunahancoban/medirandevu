@@ -1,9 +1,6 @@
 package com.medirandevu.doctor_service.service.classes;
 
-import com.medirandevu.doctor_service.dto.ScheduleRequest;
-import com.medirandevu.doctor_service.dto.ScheduleResponse;
-import com.medirandevu.doctor_service.dto.SlotResponse;
-import com.medirandevu.doctor_service.dto.WeeklyScheduleRequest;
+import com.medirandevu.doctor_service.dto.*;
 import com.medirandevu.doctor_service.entity.Doctor;
 import com.medirandevu.doctor_service.entity.Schedule;
 import com.medirandevu.doctor_service.exception.InvalidScheduleException;
@@ -73,7 +70,25 @@ public class ScheduleServiceImpl implements ScheduleService {
     public List<SlotResponse> getSlots(Long doctorId, LocalDate date) {
         ensureDoctorExists(doctorId);
         ensureDoctorIsActive(doctorId);
+        return freeSlots(doctorId, date);
+    }
 
+    // Unknown doctor is still 404; an inactive doctor is a normal "no" so the caller can show the reason
+    @Override
+    public SlotValidationResponse validateSlot(Long doctorId, LocalDateTime start) {
+        ensureDoctorExists(doctorId);
+        if (!doctorRepository.existsByIdAndActiveTrue(doctorId)) {
+            return SlotValidationResponse.invalid(start, "Doktor aktif değil");
+        }
+        return freeSlots(doctorId, start.toLocalDate()).stream()
+                .filter(slot -> slot.start().equals(start))
+                .findFirst()
+                .map(slot -> SlotValidationResponse.ok(slot.start(), slot.end()))
+                .orElseGet(() -> SlotValidationResponse.invalid(start, "Bu saatte başlayan uygun bir slot yok"));
+    }
+
+    // Slots of one day from the weekly schedule; callers check the doctor first
+    private List<SlotResponse> freeSlots(Long doctorId, LocalDate date) {
         LocalDateTime now = LocalDateTime.now(clock);
         if (date.isBefore(now.toLocalDate())) {
             return List.of();                                  // past day → no slots
@@ -83,7 +98,6 @@ public class ScheduleServiceImpl implements ScheduleService {
                 .map(schedule -> buildSlots(schedule, date, now))
                 .orElse(List.of());                            // doctor doesn't work that day
     }
-
 
     // Working hours minus the lunch break: one period, or two (before and after the break)
     private List<SlotResponse> buildSlots(Schedule schedule, LocalDate date, LocalDateTime now) {

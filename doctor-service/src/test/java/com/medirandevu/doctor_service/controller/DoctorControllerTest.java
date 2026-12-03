@@ -20,6 +20,7 @@ import org.springframework.validation.beanvalidation.LocalValidatorFactoryBean;
 
 import java.time.DayOfWeek;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.time.LocalTime;
 import java.util.List;
 
@@ -124,6 +125,36 @@ class DoctorControllerTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$[0].start").value("2026-11-27T09:00:00"))
                 .andExpect(jsonPath("$[0].end").value("2026-11-27T09:30:00"));
+    }
+
+    @Test
+    void validateSlot_parsesIsoDateTime() throws Exception {
+        LocalDateTime start = LocalDateTime.of(2026, 12, 7, 9, 0);
+        when(scheduleService.validateSlot(1L, start))
+                .thenReturn(SlotValidationResponse.ok(start, start.plusMinutes(30)));
+
+        mockMvc.perform(get("/api/doctors/1/slots/validate").param("start", "2026-12-07T09:00"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.valid").value(true))
+                .andExpect(jsonPath("$.start").value("2026-12-07T09:00:00"))
+                .andExpect(jsonPath("$.end").value("2026-12-07T09:30:00"));
+    }
+
+    @Test
+    void validateSlot_returns400WhenStartIsDateOnly() throws Exception {
+        mockMvc.perform(get("/api/doctors/1/slots/validate").param("start", "2026-12-07"))
+                .andExpect(status().isBadRequest());
+
+        verifyNoInteractions(scheduleService);
+    }
+
+    @Test
+    void validateSlot_returns404ForUnknownDoctor() throws Exception {
+        when(scheduleService.validateSlot(eq(99L), any()))
+                .thenThrow(new ResourceNotFoundException("Doktor bulunamadı: 99"));
+
+        mockMvc.perform(get("/api/doctors/99/slots/validate").param("start", "2026-12-07T09:00"))
+                .andExpect(status().isNotFound());
     }
 
     @Test
