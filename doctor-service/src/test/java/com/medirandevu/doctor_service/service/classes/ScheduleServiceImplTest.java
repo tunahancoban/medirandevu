@@ -63,8 +63,8 @@ class ScheduleServiceImplTest {
                 schedule(MONDAY, LocalTime.of(13, 0), LocalTime.of(17, 0), 20)));
 
         assertThat(scheduleService.getSchedule(1L)).containsExactly(
-                new ScheduleResponse(MONDAY, LocalTime.of(13, 0), LocalTime.of(17, 0), 20),
-                new ScheduleResponse(FRIDAY, LocalTime.of(9, 0), LocalTime.of(12, 0), 30));
+                new ScheduleResponse(MONDAY, LocalTime.of(13, 0), LocalTime.of(17, 0), 20, null, null),
+                new ScheduleResponse(FRIDAY, LocalTime.of(9, 0), LocalTime.of(12, 0), 30, null, null));
     }
 
     @Test
@@ -85,8 +85,8 @@ class ScheduleServiceImplTest {
         when(scheduleRepository.saveAll(anyList())).thenAnswer(inv -> inv.getArgument(0));
 
         List<ScheduleResponse> result = scheduleService.updateMySchedule(7L, new WeeklyScheduleRequest(List.of(
-                new ScheduleRequest(WEDNESDAY, LocalTime.of(9, 0), LocalTime.of(12, 0), 15),
-                new ScheduleRequest(MONDAY, LocalTime.of(10, 0), LocalTime.of(11, 0), 60))));
+                new ScheduleRequest(WEDNESDAY, LocalTime.of(9, 0), LocalTime.of(12, 0), 15, null, null),
+                new ScheduleRequest(MONDAY, LocalTime.of(10, 0), LocalTime.of(11, 0), 60, null, null))));
 
         InOrder inOrder = inOrder(scheduleRepository);
         inOrder.verify(scheduleRepository).deleteAllByDoctorId(1L);
@@ -97,8 +97,20 @@ class ScheduleServiceImplTest {
                 .allSatisfy(s -> assertThat(s.getDoctor()).isSameAs(doctor));
 
         assertThat(result).containsExactly(
-                new ScheduleResponse(MONDAY, LocalTime.of(10, 0), LocalTime.of(11, 0), 60),
-                new ScheduleResponse(WEDNESDAY, LocalTime.of(9, 0), LocalTime.of(12, 0), 15));
+                new ScheduleResponse(MONDAY, LocalTime.of(10, 0), LocalTime.of(11, 0), 60, null, null),
+                new ScheduleResponse(WEDNESDAY, LocalTime.of(9, 0), LocalTime.of(12, 0), 15, null, null));
+    }
+
+    @Test
+    void updateMySchedule_rejectsInactiveDoctorWithoutTouchingSchedule() {
+        Doctor inactive = Doctor.builder().id(1L).userId(7L).active(false).build();
+        when(doctorRepository.findByUserId(7L)).thenReturn(Optional.of(inactive));
+
+        assertThatThrownBy(() -> scheduleService.updateMySchedule(7L, new WeeklyScheduleRequest(List.of(
+                new ScheduleRequest(MONDAY, LocalTime.of(9, 0), LocalTime.of(12, 0), 15, null, null)))))
+                .isInstanceOf(ResourceNotFoundException.class)
+                .hasMessageContaining("aktif değil");
+        verifyNoInteractions(scheduleRepository);
     }
 
     @Test
@@ -122,22 +134,22 @@ class ScheduleServiceImplTest {
     @Test
     void updateMySchedule_rejectsDuplicateDay() {
         assertInvalid(List.of(
-                new ScheduleRequest(MONDAY, LocalTime.of(9, 0), LocalTime.of(12, 0), 30),
-                new ScheduleRequest(MONDAY, LocalTime.of(13, 0), LocalTime.of(17, 0), 30)),
+                new ScheduleRequest(MONDAY, LocalTime.of(9, 0), LocalTime.of(12, 0), 30, null, null),
+                new ScheduleRequest(MONDAY, LocalTime.of(13, 0), LocalTime.of(17, 0), 30, null, null)),
                 "birden fazla");
     }
 
     @Test
     void updateMySchedule_rejectsEndNotAfterStart() {
-        assertInvalid(List.of(new ScheduleRequest(MONDAY, LocalTime.of(12, 0), LocalTime.of(12, 0), 30)),
+        assertInvalid(List.of(new ScheduleRequest(MONDAY, LocalTime.of(12, 0), LocalTime.of(12, 0), 30, null, null)),
                 "bitiş saati");
-        assertInvalid(List.of(new ScheduleRequest(MONDAY, LocalTime.of(12, 0), LocalTime.of(9, 0), 30)),
+        assertInvalid(List.of(new ScheduleRequest(MONDAY, LocalTime.of(12, 0), LocalTime.of(9, 0), 30, null, null)),
                 "bitiş saati");
     }
 
     @Test
     void updateMySchedule_rejectsWorkingTimeShorterThanOneSlot() {
-        assertInvalid(List.of(new ScheduleRequest(MONDAY, LocalTime.of(9, 0), LocalTime.of(9, 20), 30)),
+        assertInvalid(List.of(new ScheduleRequest(MONDAY, LocalTime.of(9, 0), LocalTime.of(9, 20), 30, null, null)),
                 "en az bir slot");
     }
 
@@ -147,7 +159,57 @@ class ScheduleServiceImplTest {
         when(scheduleRepository.saveAll(anyList())).thenAnswer(inv -> inv.getArgument(0));
 
         assertThat(scheduleService.updateMySchedule(7L, new WeeklyScheduleRequest(List.of(
-                new ScheduleRequest(MONDAY, LocalTime.of(9, 0), LocalTime.of(9, 30), 30))))).hasSize(1);
+                new ScheduleRequest(MONDAY, LocalTime.of(9, 0), LocalTime.of(9, 30), 30, null, null))))).hasSize(1);
+    }
+
+    // ---------- lunch break ----------
+
+    private static ScheduleRequest withBreak(LocalTime breakStart, LocalTime breakEnd) {
+        return new ScheduleRequest(MONDAY, LocalTime.of(9, 0), LocalTime.of(17, 0), 30, breakStart, breakEnd);
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void updateMySchedule_savesAndReturnsBreak() {
+        when(doctorRepository.findByUserId(7L)).thenReturn(Optional.of(doctor));
+        when(scheduleRepository.saveAll(anyList())).thenAnswer(inv -> inv.getArgument(0));
+
+        List<ScheduleResponse> result = scheduleService.updateMySchedule(7L, new WeeklyScheduleRequest(List.of(
+                withBreak(LocalTime.of(12, 0), LocalTime.of(13, 0)))));
+
+        ArgumentCaptor<List<Schedule>> captor = ArgumentCaptor.forClass(List.class);
+        verify(scheduleRepository).saveAll(captor.capture());
+        assertThat(captor.getValue().getFirst().getBreakStart()).isEqualTo(LocalTime.of(12, 0));
+        assertThat(captor.getValue().getFirst().getBreakEnd()).isEqualTo(LocalTime.of(13, 0));
+        assertThat(result).containsExactly(new ScheduleResponse(MONDAY, LocalTime.of(9, 0), LocalTime.of(17, 0), 30,
+                LocalTime.of(12, 0), LocalTime.of(13, 0)));
+    }
+
+    @Test
+    void updateMySchedule_rejectsBreakWithOnlyOneEnd() {
+        assertInvalid(List.of(withBreak(LocalTime.of(12, 0), null)), "birlikte");
+        assertInvalid(List.of(withBreak(null, LocalTime.of(13, 0))), "birlikte");
+    }
+
+    @Test
+    void updateMySchedule_rejectsBreakOutsideWorkingHours() {
+        assertInvalid(List.of(withBreak(LocalTime.of(9, 0), LocalTime.of(10, 0))), "içinde");   // starts with the day
+        assertInvalid(List.of(withBreak(LocalTime.of(8, 0), LocalTime.of(10, 0))), "içinde");
+        assertInvalid(List.of(withBreak(LocalTime.of(16, 0), LocalTime.of(17, 0))), "içinde");  // ends with the day
+        assertInvalid(List.of(withBreak(LocalTime.of(16, 0), LocalTime.of(18, 0))), "içinde");
+    }
+
+    @Test
+    void updateMySchedule_rejectsBreakEndNotAfterStart() {
+        assertInvalid(List.of(withBreak(LocalTime.of(12, 0), LocalTime.of(12, 0))), "mola bitişi");
+        assertInvalid(List.of(withBreak(LocalTime.of(13, 0), LocalTime.of(12, 0))), "mola bitişi");
+    }
+
+    @Test
+    void updateMySchedule_rejectsBreakLeavingNoRoomForASlot() {
+        // 09:00-09:20 and 09:40-10:00 are both shorter than a 30-minute slot
+        assertInvalid(List.of(new ScheduleRequest(MONDAY, LocalTime.of(9, 0), LocalTime.of(10, 0), 30,
+                LocalTime.of(9, 20), LocalTime.of(9, 40))), "moladan önce veya sonra");
     }
 
     private void assertInvalid(List<ScheduleRequest> days, String messagePart) {
@@ -171,8 +233,18 @@ class ScheduleServiceImplTest {
     }
 
     @Test
+    void getSlots_throwsNotFoundForInactiveDoctor() {
+        when(doctorRepository.existsById(1L)).thenReturn(true);
+        when(doctorRepository.existsByIdAndActiveTrue(1L)).thenReturn(false);
+
+        assertThatThrownBy(() -> scheduleService.getSlots(1L, TODAY))
+                .isInstanceOf(ResourceNotFoundException.class);
+    }
+
+    @Test
     void getSlots_returnsEmptyForPastDate() {
         when(doctorRepository.existsById(1L)).thenReturn(true);
+        when(doctorRepository.existsByIdAndActiveTrue(1L)).thenReturn(true);
 
         assertThat(scheduleService.getSlots(1L, TODAY.minusDays(1))).isEmpty();
         verifyNoInteractions(scheduleRepository);
@@ -181,6 +253,7 @@ class ScheduleServiceImplTest {
     @Test
     void getSlots_returnsEmptyWhenDoctorDoesNotWorkThatDay() {
         when(doctorRepository.existsById(1L)).thenReturn(true);
+        when(doctorRepository.existsByIdAndActiveTrue(1L)).thenReturn(true);
         when(scheduleRepository.findByDoctorIdAndDayOfWeek(1L, FRIDAY)).thenReturn(Optional.empty());
 
         assertThat(scheduleService.getSlots(1L, TODAY.plusDays(1))).isEmpty();
@@ -190,6 +263,7 @@ class ScheduleServiceImplTest {
     void getSlots_futureDate_returnsAllFullSlotsAndDropsPartialTail() {
         LocalDate friday = TODAY.plusDays(1);
         when(doctorRepository.existsById(1L)).thenReturn(true);
+        when(doctorRepository.existsByIdAndActiveTrue(1L)).thenReturn(true);
         when(scheduleRepository.findByDoctorIdAndDayOfWeek(1L, FRIDAY)).thenReturn(Optional.of(
                 schedule(FRIDAY, LocalTime.of(9, 0), LocalTime.of(10, 10), 30)));
 
@@ -199,8 +273,28 @@ class ScheduleServiceImplTest {
     }
 
     @Test
+    void getSlots_skipsLunchBreakAndRestartsExactlyWhenItEnds() {
+        LocalDate friday = TODAY.plusDays(1);
+        Schedule withBreak = schedule(FRIDAY, LocalTime.of(9, 0), LocalTime.of(15, 0), 40);
+        withBreak.setBreakStart(LocalTime.of(10, 30));
+        withBreak.setBreakEnd(LocalTime.of(13, 15));
+        when(doctorRepository.existsById(1L)).thenReturn(true);
+        when(doctorRepository.existsByIdAndActiveTrue(1L)).thenReturn(true);
+        when(scheduleRepository.findByDoctorIdAndDayOfWeek(1L, FRIDAY)).thenReturn(Optional.of(withBreak));
+
+        // Morning: 09:00-10:30 holds two 40-min slots (the 10:20 leftover is dropped);
+        // afternoon starts at 13:15, not on the morning's 40-minute grid
+        assertThat(scheduleService.getSlots(1L, friday)).containsExactly(
+                new SlotResponse(friday.atTime(9, 0), friday.atTime(9, 40)),
+                new SlotResponse(friday.atTime(9, 40), friday.atTime(10, 20)),
+                new SlotResponse(friday.atTime(13, 15), friday.atTime(13, 55)),
+                new SlotResponse(friday.atTime(13, 55), friday.atTime(14, 35)));
+    }
+
+    @Test
     void getSlots_today_skipsSlotsStartingAtOrBeforeNow() {
         when(doctorRepository.existsById(1L)).thenReturn(true);
+        when(doctorRepository.existsByIdAndActiveTrue(1L)).thenReturn(true);
         when(scheduleRepository.findByDoctorIdAndDayOfWeek(1L, THURSDAY)).thenReturn(Optional.of(
                 schedule(THURSDAY, LocalTime.of(9, 0), LocalTime.of(11, 0), 10)));
 
@@ -215,6 +309,7 @@ class ScheduleServiceImplTest {
     @Test
     void getSlots_today_returnsEmptyWhenWorkingHoursAlreadyOver() {
         when(doctorRepository.existsById(1L)).thenReturn(true);
+        when(doctorRepository.existsByIdAndActiveTrue(1L)).thenReturn(true);
         when(scheduleRepository.findByDoctorIdAndDayOfWeek(1L, THURSDAY)).thenReturn(Optional.of(
                 schedule(THURSDAY, LocalTime.of(8, 0), LocalTime.of(10, 0), 30)));
 

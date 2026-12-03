@@ -2,6 +2,7 @@ package com.medirandevu.doctor_service.service.classes;
 
 import com.medirandevu.doctor_service.dto.CreateDoctorRequest;
 import com.medirandevu.doctor_service.dto.DoctorResponse;
+import com.medirandevu.doctor_service.dto.UpdateDoctorRequest;
 import com.medirandevu.doctor_service.entity.Department;
 import com.medirandevu.doctor_service.entity.Doctor;
 import com.medirandevu.doctor_service.exception.DuplicateResourceException;
@@ -9,6 +10,7 @@ import com.medirandevu.doctor_service.exception.ResourceNotFoundException;
 import com.medirandevu.doctor_service.repository.DepartmentRepository;
 import com.medirandevu.doctor_service.repository.DoctorRepository;
 import com.medirandevu.doctor_service.service.interfaces.DoctorService;
+import org.apache.catalina.User;
 import org.springframework.transaction.annotation.Transactional;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
@@ -49,20 +51,31 @@ public class DoctorServiceImpl implements DoctorService {
         if (doctorRepository.existsByUserId(request.userId())) {
             throw new DuplicateResourceException("Bu kullanıcıya ait doktor profili zaten var");
         }
-        // Inactive departments are treated as missing
-        Department department = departmentRepository.findById(request.departmentId())
-                .filter(Department::isActive)
-                .orElseThrow(() -> new ResourceNotFoundException(
-                        "Bölüm bulunamadı: " + request.departmentId()));
+
 
         Doctor saved = doctorRepository.save(Doctor.builder()
                 .userId(request.userId())
-                .department(department)
+                .department(getDepartment(request.departmentId()))
                 .firstName(request.firstName().trim())
                 .lastName(request.lastName().trim())
                 .title(request.title().trim())
                 .build());
         return toResponse(saved);
+    }
+
+    @Override
+    @Transactional
+    public DoctorResponse update(Long id,UpdateDoctorRequest request){
+        Doctor doctor = doctorRepository.findById(id)
+                .orElseThrow(() -> new ResourceNotFoundException("Doktor bulunamadı: " + id));
+
+        doctor.setFirstName(request.firstName().trim());
+        doctor.setLastName(request.lastName().trim());
+        doctor.setTitle(request.title().trim());
+        doctor.setDepartment(getDepartment(request.departmentId()));
+        doctor.setActive(request.active());
+
+        return toResponse(doctor);
     }
 
     // Expects the department to be loaded already (see @EntityGraph queries)
@@ -71,5 +84,14 @@ public class DoctorServiceImpl implements DoctorService {
                 d.getId(), d.getUserId(),
                 d.getFirstName(), d.getLastName(), d.getTitle(),
                 d.getDepartment().getId(), d.getDepartment().getName());
+    }
+
+    public Department getDepartment(Long departmentId){
+        Department department = departmentRepository.findById(departmentId)
+                .filter(Department::isActive)
+                .orElseThrow(() -> new ResourceNotFoundException(
+                        "Bölüm bulunamadı: " + departmentId));
+
+        return  department;
     }
 }

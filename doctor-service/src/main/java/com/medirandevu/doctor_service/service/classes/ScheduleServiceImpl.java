@@ -41,6 +41,10 @@ public class ScheduleServiceImpl implements ScheduleService {
     public List<ScheduleResponse> updateMySchedule(Long userId, WeeklyScheduleRequest request) {
         Doctor doctor = doctorRepository.findByUserId(userId)
                 .orElseThrow(() -> new ResourceNotFoundException("Bu hesaba bağlı doktor profili yok"));
+        // Inactive doctors cannot change their working hours
+        if (!doctor.isActive()) {
+            throw new ResourceNotFoundException("Doktor aktif değil: " + doctor.getId());
+        }
 
         validate(request.days());
 
@@ -54,6 +58,8 @@ public class ScheduleServiceImpl implements ScheduleService {
                         .startTime(day.startTime())
                         .endTime(day.endTime())
                         .slotMinutes(day.slotMinutes())
+                        .breakStart(day.breakStart())
+                        .breakEnd(day.breakEnd())
                         .build())
                 .toList();
 
@@ -66,6 +72,7 @@ public class ScheduleServiceImpl implements ScheduleService {
     @Override
     public List<SlotResponse> getSlots(Long doctorId, LocalDate date) {
         ensureDoctorExists(doctorId);
+        ensureDoctorIsActive(doctorId);
 
         LocalDateTime now = LocalDateTime.now(clock);
         if (date.isBefore(now.toLocalDate())) {
@@ -78,23 +85,37 @@ public class ScheduleServiceImpl implements ScheduleService {
     }
 
 
-    // Splits working hours into fixed-length slots; a leftover shorter than one slot is dropped
+    // Working hours minus the lunch break: one period, or two (before and after the break)
     private List<SlotResponse> buildSlots(Schedule schedule, LocalDate date, LocalDateTime now) {
         List<SlotResponse> slots = new ArrayList<>();
-        LocalDateTime cursor = date.atTime(schedule.getStartTime());
-        LocalDateTime dayEnd = date.atTime(schedule.getEndTime());
+        if (schedule.getBreakStart() == null) {
+            addSlots(slots, date.atTime(schedule.getStartTime()), date.atTime(schedule.getEndTime()),
+                    schedule.getSlotMinutes(), now);
+        } else {
+            // The afternoon is split on its own, so its first slot starts exactly when the break ends
+            addSlots(slots, date.atTime(schedule.getStartTime()), date.atTime(schedule.getBreakStart()),
+                    schedule.getSlotMinutes(), now);
+            addSlots(slots, date.atTime(schedule.getBreakEnd()), date.atTime(schedule.getEndTime()),
+                    schedule.getSlotMinutes(), now);
+        }
+        return slots;
+    }
 
-        while (!cursor.plusMinutes(schedule.getSlotMinutes()).isAfter(dayEnd)) {
-            LocalDateTime slotEnd = cursor.plusMinutes(schedule.getSlotMinutes());
+    // Splits one period into fixed-length slots; a leftover shorter than one slot is dropped
+    private void addSlots(List<SlotResponse> slots, LocalDateTime from, LocalDateTime to,
+                          int slotMinutes, LocalDateTime now) {
+        LocalDateTime cursor = from;
+        while (!cursor.plusMinutes(slotMinutes).isAfter(to)) {
+            LocalDateTime slotEnd = cursor.plusMinutes(slotMinutes);
             if (cursor.isAfter(now)) {                         // skip slots that already started
                 slots.add(new SlotResponse(cursor, slotEnd));
             }
             cursor = slotEnd;
         }
-        return slots;
     }
 
-    // Business rules that @Valid can't express: unique days, end after start, room for at least one slot
+    // Business rules that @Valid can't express: unique days, end after start, a valid break,
+    // room for at least one slot
     private void validate(List<ScheduleRequest> days) {
         Set<DayOfWeek> seen = EnumSet.noneOf(DayOfWeek.class);
         for (ScheduleRequest day : days) {
@@ -104,11 +125,30 @@ public class ScheduleServiceImpl implements ScheduleService {
             if (!day.endTime().isAfter(day.startTime())) {
                 throw new InvalidScheduleException(day.dayOfWeek() + ": bitiş saati başlangıçtan sonra olmalı");
             }
-            long minutes = Duration.between(day.startTime(), day.endTime()).toMinutes();
-            if (minutes < day.slotMinutes()) {
-                throw new InvalidScheduleException(day.dayOfWeek() + ": çalışma süresi en az bir slot kadar olmalı");
+            if ((day.breakStart() == null) != (day.breakEnd() == null)) {
+                throw new InvalidScheduleException(day.dayOfWeek() + ": mola başlangıç ve bitişi birlikte gönderilmeli");
+            }
+            if (day.breakStart() == null) {
+                if (minutes(day.startTime(), day.endTime()) < day.slotMinutes()) {
+                    throw new InvalidScheduleException(day.dayOfWeek() + ": çalışma süresi en az bir slot kadar olmalı");
+                }
+                continue;
+            }
+            if (!day.breakStart().isAfter(day.startTime()) || !day.breakEnd().isBefore(day.endTime())) {
+                throw new InvalidScheduleException(day.dayOfWeek() + ": mola çalışma saatlerinin içinde olmalı");
+            }
+            if (!day.breakEnd().isAfter(day.breakStart())) {
+                throw new InvalidScheduleException(day.dayOfWeek() + ": mola bitişi başlangıcından sonra olmalı");
+            }
+            if (minutes(day.startTime(), day.breakStart()) < day.slotMinutes()
+                    && minutes(day.breakEnd(), day.endTime()) < day.slotMinutes()) {
+                throw new InvalidScheduleException(day.dayOfWeek() + ": moladan önce veya sonra en az bir slot sığmalı");
             }
         }
+    }
+
+    private static long minutes(LocalTime from, LocalTime to) {
+        return Duration.between(from, to).toMinutes();
     }
 
     private void ensureDoctorExists(Long doctorId) {
@@ -117,7 +157,14 @@ public class ScheduleServiceImpl implements ScheduleService {
         }
     }
 
+    private void ensureDoctorIsActive(Long doctorId){
+        if (!doctorRepository.existsByIdAndActiveTrue(doctorId)) {
+            throw new ResourceNotFoundException("Doktor aktif değil: " + doctorId);
+        }
+    }
+
     private ScheduleResponse toResponse(Schedule s) {
-        return new ScheduleResponse(s.getDayOfWeek(), s.getStartTime(), s.getEndTime(), s.getSlotMinutes());
+        return new ScheduleResponse(s.getDayOfWeek(), s.getStartTime(), s.getEndTime(), s.getSlotMinutes(),
+                s.getBreakStart(), s.getBreakEnd());
     }
 }

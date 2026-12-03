@@ -33,4 +33,11 @@ public class Schedule {
     // Length of one appointment slot
     @Column(name = "slot_minutes", nullable = false)
     private Integer slotMinutes;
+
+    // Optional lunch break; both null means the doctor works straight through
+    @Column(name = "break_start")
+    private LocalTime breakStart;
+
+    @Column(name = "break_end")
+    private LocalTime breakEnd;
 }

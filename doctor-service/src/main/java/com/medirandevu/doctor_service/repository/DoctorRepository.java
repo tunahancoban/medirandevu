@@ -13,6 +13,7 @@ public interface DoctorRepository extends JpaRepository<Doctor, Long> {
     // doesn't trigger a lazy load (open-in-view is disabled)
 
     boolean existsByUserId(Long userId);
+    boolean existsByIdAndActiveTrue(Long id);
 
     @EntityGraph(attributePaths = "department")
     Optional<Doctor> findWithDepartmentById(Long id);

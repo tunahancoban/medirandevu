@@ -1,16 +1,13 @@
 package com.medirandevu.doctor_service.controller;
 
-import com.medirandevu.doctor_service.dto.CreateDoctorRequest;
-import com.medirandevu.doctor_service.dto.DoctorResponse;
-import com.medirandevu.doctor_service.dto.ScheduleResponse;
-import com.medirandevu.doctor_service.dto.SlotResponse;
-import com.medirandevu.doctor_service.dto.WeeklyScheduleRequest;
+import com.medirandevu.doctor_service.dto.*;
 import com.medirandevu.doctor_service.service.interfaces.DoctorService;
 import com.medirandevu.doctor_service.service.interfaces.ScheduleService;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.HttpStatusCode;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.Authentication;
@@ -50,6 +47,13 @@ public class DoctorController {
             @PathVariable Long id,
             @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate date) {
         return ResponseEntity.ok(scheduleService.getSlots(id, date));
+    }
+
+    @PostMapping("/{id}")
+    @PreAuthorize("hasAnyRole('ADMIN', 'DOCTOR')")
+    public ResponseEntity<DoctorResponse> updateDoctor(@PathVariable Long id,
+            @Valid @RequestBody UpdateDoctorRequest request) {
+        return ResponseEntity.status(HttpStatus.ACCEPTED).body(doctorService.update(id,request));
     }
 
 

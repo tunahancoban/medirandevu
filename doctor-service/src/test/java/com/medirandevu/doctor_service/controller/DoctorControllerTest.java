@@ -105,7 +105,7 @@ class DoctorControllerTest {
     @Test
     void getSchedule_returnsWeeklySchedule() throws Exception {
         when(scheduleService.getSchedule(1L)).thenReturn(List.of(
-                new ScheduleResponse(DayOfWeek.MONDAY, LocalTime.of(9, 0), LocalTime.of(12, 0), 30)));
+                new ScheduleResponse(DayOfWeek.MONDAY, LocalTime.of(9, 0), LocalTime.of(12, 0), 30, null, null)));
 
         mockMvc.perform(get("/api/doctors/1/schedule"))
                 .andExpect(status().isOk())
@@ -215,9 +215,9 @@ class DoctorControllerTest {
     @Test
     void updateMySchedule_passesUserIdAndBody() throws Exception {
         WeeklyScheduleRequest expected = new WeeklyScheduleRequest(List.of(
-                new ScheduleRequest(DayOfWeek.MONDAY, LocalTime.of(9, 0), LocalTime.of(12, 0), 30)));
+                new ScheduleRequest(DayOfWeek.MONDAY, LocalTime.of(9, 0), LocalTime.of(12, 0), 30, null, null)));
         when(scheduleService.updateMySchedule(7L, expected)).thenReturn(List.of(
-                new ScheduleResponse(DayOfWeek.MONDAY, LocalTime.of(9, 0), LocalTime.of(12, 0), 30)));
+                new ScheduleResponse(DayOfWeek.MONDAY, LocalTime.of(9, 0), LocalTime.of(12, 0), 30, null, null)));
 
         mockMvc.perform(put("/api/doctors/me/schedule")
                         .principal(DOCTOR_AUTH)
