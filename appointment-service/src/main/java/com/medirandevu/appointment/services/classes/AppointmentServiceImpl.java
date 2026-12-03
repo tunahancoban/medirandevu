@@ -1,0 +1,137 @@
+package com.medirandevu.appointment.services.classes;
+
+import com.medirandevu.appointment.client.DoctorClient;
+import com.medirandevu.appointment.client.SlotValidationResponse;
+import com.medirandevu.appointment.dto.AppointmentResponse;
+import com.medirandevu.appointment.dto.AvailableSlotResponse;
+import com.medirandevu.appointment.dto.CreateAppointmentRequest;
+import com.medirandevu.appointment.entity.Appointment;
+import com.medirandevu.appointment.entity.AppointmentStatus;
+import com.medirandevu.appointment.exception.*;
+import com.medirandevu.appointment.repository.AppointmentRepository;
+import com.medirandevu.appointment.services.interfaces.AppointmentService;
+import lombok.RequiredArgsConstructor;
+import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.client.HttpClientErrorException;
+import org.springframework.web.client.HttpServerErrorException;
+import org.springframework.web.client.ResourceAccessException;
+
+import java.time.Clock;
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.util.List;
+import java.util.function.Supplier;
+
+/**
+ * No class-level @Transactional on purpose: book() calls doctor-service over HTTP and then does a
+ * single INSERT, so a transaction would only hold a DB connection open during the remote call.
+ * Only cancel() needs one (load, change, flush on commit).
+ */
+@Service
+@RequiredArgsConstructor
+public class AppointmentServiceImpl implements AppointmentService {
+
+    private final AppointmentRepository appointmentRepository;
+    private final DoctorClient doctorClient;
+    private final Clock clock;
+
+    @Override
+    public AppointmentResponse book(Long patientId, CreateAppointmentRequest request) {
+        // 1) doctor-service decides whether this time is a real slot of the doctor
+        SlotValidationResponse slot = callDoctorService(
+                () -> doctorClient.validateSlot(request.doctorId(), request.start()));
+        if (!slot.valid()) {
+            throw new SlotNotAvailableException(slot.reason());
+        }
+
+        // 2) Times come from doctor-service, never from the client
+        Appointment appointment = Appointment.builder()
+                .patientId(patientId)
+                .doctorId(request.doctorId())
+                .startTime(slot.start())
+                .endTime(slot.end())
+                .status(AppointmentStatus.BOOKED)
+                .createdAt(LocalDateTime.now(clock))
+                .build();
+
+        // 3) The EXCLUDE constraints are the real guard against double booking: checking first and
+        //    inserting after would let two concurrent requests both see the slot as free.
+        try {
+            return toResponse(appointmentRepository.saveAndFlush(appointment));
+        } catch (DataIntegrityViolationException e) {
+            SlotAlreadyBookedException booked = SlotAlreadyBookedException.from(e);
+            throw booked != null ? booked : e;
+        }
+    }
+
+    @Override
+    public List<AppointmentResponse> getMyAppointments(Long patientId) {
+        return appointmentRepository.findAllByPatientIdOrderByStartTimeDesc(patientId).stream()
+                .map(this::toResponse)
+                .toList();
+    }
+
+    @Override
+    @Transactional
+    public AppointmentResponse cancel(Long id, Long userId, boolean isAdmin) {
+        // Someone else's appointment is reported as missing, so ids of other patients' bookings don't leak
+        Appointment appointment = appointmentRepository.findById(id)
+                .filter(a -> isAdmin || a.getPatientId().equals(userId))
+                .orElseThrow(() -> new ResourceNotFoundException("Randevu bulunamadı: " + id));
+
+        if (appointment.getStatus() == AppointmentStatus.CANCELLED) {
+            throw new AppointmentNotCancellableException("Randevu zaten iptal edilmiş");
+        }
+        LocalDateTime now = LocalDateTime.now(clock);
+        if (!appointment.getStartTime().isAfter(now)) {
+            throw new AppointmentNotCancellableException("Başlamış veya geçmiş randevu iptal edilemez");
+        }
+
+        appointment.cancel(now);   // saved by dirty checking when the transaction commits
+        return toResponse(appointment);
+    }
+
+    @Override
+    public List<AvailableSlotResponse> getAvailability(Long doctorId, LocalDate date) {
+        List<AvailableSlotResponse> slots = callDoctorService(() -> doctorClient.getSlots(doctorId, date));
+        if (slots.isEmpty()) {
+            return slots;
+        }
+
+        List<Appointment> booked = appointmentRepository
+                .findAllByDoctorIdAndStatusAndStartTimeGreaterThanEqualAndStartTimeLessThan(
+                        doctorId, AppointmentStatus.BOOKED, date.atStartOfDay(), date.plusDays(1).atStartOfDay());
+
+        // Drop every slot that overlaps a booking (not only equal starts), matching the DB constraint
+        return slots.stream()
+                .filter(slot -> booked.stream().noneMatch(a -> overlaps(slot, a)))
+                .toList();
+    }
+
+    // [slot.start, slot.end) and [a.start, a.end) share at least one moment
+    private static boolean overlaps(AvailableSlotResponse slot, Appointment a) {
+        return slot.start().isBefore(a.getEndTime()) && a.getStartTime().isBefore(slot.end());
+    }
+
+    /**
+     * Runs a doctor-service call and turns HTTP client errors into this service's exceptions:
+     * 404 → doctor not found, connection problems / timeouts / 5xx → 503.
+     * Other 4xx are left as they are: they mean a bug in this client, so they surface as 500.
+     */
+    private <T> T callDoctorService(Supplier<T> call) {
+        try {
+            return call.get();
+        } catch (HttpClientErrorException.NotFound e) {
+            throw new ResourceNotFoundException("Doktor bulunamadı");
+        } catch (ResourceAccessException | HttpServerErrorException e) {
+            throw new DoctorServiceUnavailableException(e);
+        }
+    }
+
+    private AppointmentResponse toResponse(Appointment a) {
+        return new AppointmentResponse(a.getId(), a.getDoctorId(), a.getPatientId(),
+                a.getStartTime(), a.getEndTime(), a.getStatus());
+    }
+}

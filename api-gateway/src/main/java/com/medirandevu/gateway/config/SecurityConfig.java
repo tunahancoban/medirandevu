@@ -46,7 +46,9 @@ public class SecurityConfig {
                         .requestMatchers("/api/doctors/me", "/api/doctors/me/**").authenticated()
                         .requestMatchers(HttpMethod.GET,
                                 "/api/doctors", "/api/doctors/**",
-                                "/api/departments", "/api/departments/**").permitAll()
+                                "/api/departments", "/api/departments/**",
+                                // Free slots can be browsed before logging in
+                                "/api/appointments/availability").permitAll()
                         .anyRequest().authenticated())
                 .exceptionHandling(ex -> ex
                         .authenticationEntryPoint(new HttpStatusEntryPoint(HttpStatus.UNAUTHORIZED)))

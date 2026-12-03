@@ -38,6 +38,7 @@ class ApiGatewayApplicationTests {
         String url = "http://localhost:" + downstream.getAddress().getPort();
         registry.add("services.auth", () -> url);
         registry.add("services.doctor", () -> url);
+        registry.add("services.appointment", () -> url);
         registry.add("jwt.secret", () -> SECRET);
     }
 
@@ -92,6 +93,29 @@ class ApiGatewayApplicationTests {
 
         assertThat(response.statusCode()).isEqualTo(200);
         assertThat(response.body()).isEqualTo("path=/api/departments id=1 role=ADMIN");
+    }
+
+    @Test
+    void appointmentsAreRoutedWithVerifiedUserHeaders() throws Exception {
+        HttpResponse<String> response = send(post("/api/appointments")
+                .header("Cookie", "access_token=" + token("10", "PATIENT")));
+
+        assertThat(response.statusCode()).isEqualTo(200);
+        assertThat(response.body()).isEqualTo("path=/api/appointments id=10 role=PATIENT");
+    }
+
+    @Test
+    void myAppointmentsNeedLogin() throws Exception {
+        assertThat(send(get("/api/appointments/me")).statusCode()).isEqualTo(401);
+    }
+
+    @Test
+    void availabilityIsPublic() throws Exception {
+        HttpResponse<String> response = send(get("/api/appointments/availability?doctorId=1&date=2026-12-07"));
+
+        assertThat(response.statusCode()).isEqualTo(200);
+        assertThat(response.body()).isEqualTo(
+                "path=/api/appointments/availability?doctorId=1&date=2026-12-07 id=null role=null");
     }
 
     @Test

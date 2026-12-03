@@ -1,0 +1,13 @@
+package com.medirandevu.appointment.dto;
+
+import com.medirandevu.appointment.entity.AppointmentStatus;
+
+import java.time.LocalDateTime;
+
+public record AppointmentResponse(Long id,
+                                  Long doctorId,
+                                  Long patientId,
+                                  LocalDateTime start,
+                                  LocalDateTime end,
+                                  AppointmentStatus status) {
+}

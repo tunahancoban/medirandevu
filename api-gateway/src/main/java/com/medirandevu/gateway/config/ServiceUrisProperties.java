@@ -11,8 +11,9 @@ import java.net.URI;
  *
  * @param auth   auth-service, e.g. http://localhost:8081
  * @param doctor doctor-service, e.g. http://localhost:8084
+ * @param appointment appointment-service, e.g. http://localhost:8083
  */
 @Validated
 @ConfigurationProperties(prefix = "services")
-public record ServiceUrisProperties(@NotNull URI auth, @NotNull URI doctor) {
+public record ServiceUrisProperties(@NotNull URI auth, @NotNull URI doctor, @NotNull URI appointment) {
 }
