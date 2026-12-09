@@ -54,10 +54,21 @@ public class RouteConfig {
                 .build();
     }
 
+    @Bean
+    public RouterFunction<ServerResponse> patientServiceRoute(ServiceUrisProperties services) {
+        return route("patient-service")
+                .route(path("/api/patients/**"), http())
+                .before(uri(services.patient()))
+                .before(UserHeaders.relay())
+                .onError(ResourceAccessException.class, (e, req) -> serviceUnavailable("patient-service"))
+                .build();
+    }
+
     /**
      * OpenAPI documents of the services, for the gateway's Swagger UI:
      * /api-docs/auth -> auth-service /v3/api-docs, /api-docs/doctor -> doctor-service /v3/api-docs,
-     * /api-docs/appointment -> appointment-service /v3/api-docs.
+     * /api-docs/appointment -> appointment-service /v3/api-docs,
+     * /api-docs/patient -> patient-service /v3/api-docs.
      */
     @Bean
     public RouterFunction<ServerResponse> apiDocsRoutes(ServiceUrisProperties services) {
@@ -78,6 +89,12 @@ public class RouteConfig {
                         .before(uri(services.appointment()))
                         .before(setPath("/v3/api-docs"))
                         .onError(ResourceAccessException.class, (e, req) -> serviceUnavailable("appointment-service"))
+                        .build())
+                .and(route("patient-service-api-docs")
+                        .route(path("/api-docs/patient"), http())
+                        .before(uri(services.patient()))
+                        .before(setPath("/v3/api-docs"))
+                        .onError(ResourceAccessException.class, (e, req) -> serviceUnavailable("patient-service"))
                         .build());
     }
 

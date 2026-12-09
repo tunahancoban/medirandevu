@@ -23,15 +23,17 @@ import java.util.Date;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
- * Runs the gateway on a real port in front of a fake downstream service that echoes
- * the path and the X-User-* headers it received.
+ * Runs the gateway on a real port in front of fake downstream services that echo
+ * the path and the X-User-* headers they received. patient-service has its own fake,
+ * whose answers start with "patient-service ", so a request routed to the wrong service fails.
  */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 class ApiGatewayApplicationTests {
 
     private static final String SECRET = "bXktc3VwZXItc2VjcmV0LWtleS1mb3ItbWVkaXJhbmRldnUtMjAyNg==";
 
-    private static final HttpServer downstream = startDownstream();
+    private static final HttpServer downstream = startDownstream("");
+    private static final HttpServer patientDownstream = startDownstream("patient-service ");
 
     @DynamicPropertySource
     static void properties(DynamicPropertyRegistry registry) {
@@ -39,12 +41,14 @@ class ApiGatewayApplicationTests {
         registry.add("services.auth", () -> url);
         registry.add("services.doctor", () -> url);
         registry.add("services.appointment", () -> url);
+        registry.add("services.patient", () -> "http://localhost:" + patientDownstream.getAddress().getPort());
         registry.add("jwt.secret", () -> SECRET);
     }
 
     @AfterAll
     static void stopDownstream() {
         downstream.stop(0);
+        patientDownstream.stop(0);
     }
 
     @LocalServerPort
@@ -123,6 +127,49 @@ class ApiGatewayApplicationTests {
         assertThat(send(post("/api/auth/login")).statusCode()).isEqualTo(200);
     }
 
+    @Test
+    void patientsNeedLogin() throws Exception {
+        assertThat(send(get("/api/patients")).statusCode()).isEqualTo(401);
+        assertThat(send(get("/api/patients/me")).statusCode()).isEqualTo(401);
+        assertThat(send(get("/api/patients/1")).statusCode()).isEqualTo(401);
+        assertThat(send(post("/api/patients")).statusCode()).isEqualTo(401);
+    }
+
+    @Test
+    void patientsAreRoutedToPatientServiceWithVerifiedUserHeaders() throws Exception {
+        HttpResponse<String> response = send(get("/api/patients/me")
+                .header("Cookie", "access_token=" + token("10", "PATIENT"))
+                .header("X-User-Id", "999")       // spoofing attempt
+                .header("X-User-Role", "ADMIN"));
+
+        assertThat(response.statusCode()).isEqualTo(200);
+        assertThat(response.body()).isEqualTo("patient-service path=/api/patients/me id=10 role=PATIENT");
+    }
+
+    @Test
+    void patientRequestWithBearerTokenKeepsPathAndQuery() throws Exception {
+        HttpResponse<String> response = send(get("/api/patients/5?include=history")
+                .header("Authorization", "Bearer " + token("1", "ADMIN")));
+
+        assertThat(response.statusCode()).isEqualTo(200);
+        assertThat(response.body()).isEqualTo("patient-service path=/api/patients/5?include=history id=1 role=ADMIN");
+    }
+
+    @Test
+    void patientRequestWithInvalidTokenIsRejected() throws Exception {
+        HttpResponse<String> response = send(get("/api/patients/me")
+                .header("Authorization", "Bearer not-a-jwt"));
+        assertThat(response.statusCode()).isEqualTo(401);
+    }
+
+    @Test
+    void patientApiDocsArePublicAndRoutedToPatientService() throws Exception {
+        HttpResponse<String> response = send(get("/api-docs/patient"));
+
+        assertThat(response.statusCode()).isEqualTo(200);
+        assertThat(response.body()).isEqualTo("patient-service path=/v3/api-docs id=null role=null");
+    }
+
     private HttpRequest.Builder get(String path) {
         return HttpRequest.newBuilder(URI.create("http://localhost:" + port + path)).GET();
     }
@@ -148,12 +195,12 @@ class ApiGatewayApplicationTests {
                 .compact();
     }
 
-    private static HttpServer startDownstream() {
+    private static HttpServer startDownstream(String tag) {
         try {
             HttpServer server = HttpServer.create(new InetSocketAddress("localhost", 0), 0);
             server.createContext("/", exchange -> {
                 exchange.getRequestBody().readAllBytes();
-                String body = "path=" + exchange.getRequestURI()
+                String body = tag + "path=" + exchange.getRequestURI()
                         + " id=" + exchange.getRequestHeaders().getFirst("X-User-Id")
                         + " role=" + exchange.getRequestHeaders().getFirst("X-User-Role");
                 byte[] bytes = body.getBytes(StandardCharsets.UTF_8);
