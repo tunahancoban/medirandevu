@@ -1,5 +1,7 @@
 package com.medirandevu.appointment.controller;
 
+import com.medirandevu.appointment.entity.CancelledBy;
+import com.medirandevu.appointment.dto.AppointmentSearch;
 import com.medirandevu.appointment.config.GlobalExceptionHandler;
 import com.medirandevu.appointment.config.SecurityConfig;
 import com.medirandevu.appointment.dto.AppointmentResponse;
@@ -41,7 +43,7 @@ class AppointmentControllerTest {
 
     private static final LocalDateTime START = LocalDateTime.of(2099, 1, 5, 9, 0);
     private static final AppointmentResponse BOOKED =
-            new AppointmentResponse(5L, 1L, 10L, START, START.plusMinutes(30), AppointmentStatus.BOOKED);
+            new AppointmentResponse(5L, 1L, 10L, START, START.plusMinutes(30), AppointmentStatus.BOOKED, null);
     private static final String BODY = "{\"doctorId\":1,\"start\":\"2099-01-05T09:00\"}";
 
     private static MockHttpServletRequestBuilder as(MockHttpServletRequestBuilder request, long userId, String role) {
@@ -130,32 +132,52 @@ class AppointmentControllerTest {
     // ---------- PATCH /api/appointments/{id}/cancel ----------
 
     @Test
-    void cancel_patientIsNotTreatedAsAdmin() throws Exception {
-        when(appointmentService.cancel(5L, 10L, false)).thenReturn(BOOKED);
+    void cancel_patientIsPassedAsPatient() throws Exception {
+        when(appointmentService.cancel(5L, 10L, CancelledBy.PATIENT)).thenReturn(BOOKED);
 
         mockMvc.perform(as(patch("/api/appointments/5/cancel"), 10, "PATIENT")).andExpect(status().isOk());
 
-        verify(appointmentService).cancel(5L, 10L, false);
+        verify(appointmentService).cancel(5L, 10L, CancelledBy.PATIENT);
     }
 
     @Test
     void cancel_adminIsPassedAsAdmin() throws Exception {
-        when(appointmentService.cancel(5L, 1L, true)).thenReturn(BOOKED);
+        when(appointmentService.cancel(5L, 1L, CancelledBy.ADMIN)).thenReturn(BOOKED);
 
         mockMvc.perform(as(patch("/api/appointments/5/cancel"), 1, "ADMIN")).andExpect(status().isOk());
 
-        verify(appointmentService).cancel(5L, 1L, true);
+        verify(appointmentService).cancel(5L, 1L, CancelledBy.ADMIN);
     }
 
     @Test
-    void cancel_doctorIs403() throws Exception {
-        mockMvc.perform(as(patch("/api/appointments/5/cancel"), 4, "DOCTOR")).andExpect(status().isForbidden());
+    void cancel_doctorIsPassedAsDoctor() throws Exception {
+        when(appointmentService.cancel(5L, 4L, CancelledBy.DOCTOR))
+                .thenReturn(new AppointmentResponse(5L, 1L, 10L, START, START.plusMinutes(30),
+                        AppointmentStatus.CANCELLED, CancelledBy.DOCTOR));
+
+        mockMvc.perform(as(patch("/api/appointments/5/cancel"), 4, "DOCTOR"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("CANCELLED"))
+                .andExpect(jsonPath("$.cancelledBy").value("DOCTOR"));
+
+        verify(appointmentService).cancel(5L, 4L, CancelledBy.DOCTOR);
+    }
+
+    @Test
+    void cancel_unknownRoleIs403() throws Exception {
+        mockMvc.perform(as(patch("/api/appointments/5/cancel"), 9, "NURSE")).andExpect(status().isForbidden());
+        verifyNoInteractions(appointmentService);
+    }
+
+    @Test
+    void cancel_withoutIdentityIs401() throws Exception {
+        mockMvc.perform(patch("/api/appointments/5/cancel")).andExpect(status().isUnauthorized());
         verifyNoInteractions(appointmentService);
     }
 
     @Test
     void cancel_notCancellableIs409() throws Exception {
-        when(appointmentService.cancel(5L, 10L, false))
+        when(appointmentService.cancel(5L, 10L, CancelledBy.PATIENT))
                 .thenThrow(new AppointmentNotCancellableException("Randevu zaten iptal edilmiş"));
 
         mockMvc.perform(as(patch("/api/appointments/5/cancel"), 10, "PATIENT")).andExpect(status().isConflict());
@@ -163,7 +185,7 @@ class AppointmentControllerTest {
 
     @Test
     void cancel_missingOrSomeoneElsesIs404() throws Exception {
-        when(appointmentService.cancel(5L, 10L, false)).thenThrow(new ResourceNotFoundException("Randevu bulunamadı: 5"));
+        when(appointmentService.cancel(5L, 10L, CancelledBy.PATIENT)).thenThrow(new ResourceNotFoundException("Randevu bulunamadı: 5"));
 
         mockMvc.perform(as(patch("/api/appointments/5/cancel"), 10, "PATIENT")).andExpect(status().isNotFound());
     }
@@ -211,6 +233,60 @@ class AppointmentControllerTest {
     @Test
     void availability_missingDateIs400() throws Exception {
         mockMvc.perform(get("/api/appointments/availability").param("doctorId", "1"))
+                .andExpect(status().isBadRequest());
+        verifyNoInteractions(appointmentService);
+    }
+
+    // ---------- GET /api/appointments (admin search) ----------
+
+    @Test
+    void search_adminGetsFilteredList() throws Exception {
+        when(appointmentService.search(any())).thenReturn(List.of(BOOKED));
+
+        mockMvc.perform(as(get("/api/appointments")
+                        .param("from", "2099-01-01").param("to", "2099-01-31")
+                        .param("doctorId", "1").param("patientId", "10").param("status", "BOOKED"), 1, "ADMIN"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].id").value(5));
+
+        verify(appointmentService).search(new AppointmentSearch(
+                LocalDate.of(2099, 1, 1), LocalDate.of(2099, 1, 31), 1L, 10L, AppointmentStatus.BOOKED));
+    }
+
+    @Test
+    void search_withoutFiltersPassesNulls() throws Exception {
+        when(appointmentService.search(any())).thenReturn(List.of());
+
+        mockMvc.perform(as(get("/api/appointments"), 1, "ADMIN")).andExpect(status().isOk());
+
+        verify(appointmentService).search(new AppointmentSearch(null, null, null, null, null));
+    }
+
+    @Test
+    void search_patientAndDoctorAre403() throws Exception {
+        mockMvc.perform(as(get("/api/appointments"), 10, "PATIENT")).andExpect(status().isForbidden());
+        mockMvc.perform(as(get("/api/appointments"), 4, "DOCTOR")).andExpect(status().isForbidden());
+        verifyNoInteractions(appointmentService);
+    }
+
+    @Test
+    void search_withoutIdentityIs401() throws Exception {
+        mockMvc.perform(get("/api/appointments")).andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    void search_invalidRangeIs400() throws Exception {
+        when(appointmentService.search(any()))
+                .thenThrow(new InvalidDateRangeException("Bitiş tarihi başlangıçtan önce olamaz"));
+
+        mockMvc.perform(as(get("/api/appointments").param("from", "2099-02-01").param("to", "2099-01-01"), 1, "ADMIN"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.title").value("Invalid date range"));
+    }
+
+    @Test
+    void search_unknownStatusIs400() throws Exception {
+        mockMvc.perform(as(get("/api/appointments").param("status", "DELETED"), 1, "ADMIN"))
                 .andExpect(status().isBadRequest());
         verifyNoInteractions(appointmentService);
     }

@@ -1,5 +1,6 @@
 package com.medirandevu.appointment.services.classes;
 
+import com.medirandevu.appointment.entity.CancelledBy;
 import com.medirandevu.appointment.client.DoctorClient;
 import com.medirandevu.appointment.client.SlotValidationResponse;
 import com.medirandevu.appointment.dto.CreateAppointmentRequest;
@@ -90,10 +91,13 @@ class AppointmentBookingDbTest {
     void cancelledSlotCanBeBookedAgain() {
         slotIsValid(DOCTOR, AT_9, 30);
         book(PATIENT, DOCTOR, AT_9);
-        service.cancel(created.getFirst(), PATIENT, false);
+        service.cancel(created.getFirst(), PATIENT, CancelledBy.PATIENT);
 
         book(OTHER_PATIENT, DOCTOR, AT_9);
 
         assertThat(repository.findAllById(created)).hasSize(2);
+        // stored in the new column and allowed by chk_appointment_cancelled_by
+        assertThat(repository.findById(created.getFirst()).orElseThrow().getCancelledBy())
+                .isEqualTo(CancelledBy.PATIENT);
     }
 }

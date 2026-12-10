@@ -1,5 +1,7 @@
 package com.medirandevu.appointment.services.classes;
 
+import com.medirandevu.appointment.entity.CancelledBy;
+import com.medirandevu.appointment.dto.AppointmentSearch;
 import com.medirandevu.appointment.client.DoctorClient;
 import com.medirandevu.appointment.client.SlotValidationResponse;
 import com.medirandevu.appointment.dto.AppointmentResponse;
@@ -80,7 +82,7 @@ class AppointmentServiceImplTest {
         assertThat(saved.getStatus()).isEqualTo(AppointmentStatus.BOOKED);
         assertThat(saved.getCreatedAt()).isEqualTo(NOW);         // from the injected clock
 
-        assertThat(result).isEqualTo(new AppointmentResponse(42L, 1L, 10L, START, END, AppointmentStatus.BOOKED));
+        assertThat(result).isEqualTo(new AppointmentResponse(42L, 1L, 10L, START, END, AppointmentStatus.BOOKED, null));
     }
 
     @Test
@@ -159,7 +161,7 @@ class AppointmentServiceImplTest {
                 .thenReturn(List.of(appointment(5L, 10L, START, END)));
 
         assertThat(service.getMyAppointments(10L)).containsExactly(
-                new AppointmentResponse(5L, 1L, 10L, START, END, AppointmentStatus.BOOKED));
+                new AppointmentResponse(5L, 1L, 10L, START, END, AppointmentStatus.BOOKED, null));
     }
 
     // ---------- cancel ----------
@@ -169,17 +171,75 @@ class AppointmentServiceImplTest {
         Appointment a = appointment(5L, 10L, START, END);
         when(appointmentRepository.findById(5L)).thenReturn(Optional.of(a));
 
-        AppointmentResponse result = service.cancel(5L, 10L, false);
+        AppointmentResponse result = service.cancel(5L, 10L, CancelledBy.PATIENT);
 
         assertThat(result.status()).isEqualTo(AppointmentStatus.CANCELLED);
         assertThat(a.getCancelledAt()).isEqualTo(NOW);
     }
 
     @Test
+    void cancel_recordsWhoCancelled() {
+        Appointment a = appointment(5L, 10L, START, END);
+        when(appointmentRepository.findById(5L)).thenReturn(Optional.of(a));
+
+        assertThat(service.cancel(5L, 10L, CancelledBy.PATIENT).cancelledBy()).isEqualTo(CancelledBy.PATIENT);
+        assertThat(a.getCancelledBy()).isEqualTo(CancelledBy.PATIENT);
+    }
+
+    @Test
+    void cancel_doctorCanCancelAnAppointmentWithThem() {
+        // appointment(...) books with doctorUserId 4
+        Appointment a = appointment(5L, 10L, START, END);
+        when(appointmentRepository.findById(5L)).thenReturn(Optional.of(a));
+
+        AppointmentResponse result = service.cancel(5L, 4L, CancelledBy.DOCTOR);
+
+        assertThat(result.status()).isEqualTo(AppointmentStatus.CANCELLED);
+        assertThat(result.cancelledBy()).isEqualTo(CancelledBy.DOCTOR);
+        assertThat(a.getCancelledAt()).isEqualTo(NOW);
+    }
+
+    @Test
+    void cancel_doctorCannotCancelAnotherDoctorsAppointment() {
+        Appointment a = appointment(5L, 10L, START, END);
+        when(appointmentRepository.findById(5L)).thenReturn(Optional.of(a));
+
+        assertThatThrownBy(() -> service.cancel(5L, 5L, CancelledBy.DOCTOR))
+                .isInstanceOf(ResourceNotFoundException.class);
+        assertThat(a.getStatus()).isEqualTo(AppointmentStatus.BOOKED);
+    }
+
+    @Test
+    void cancel_doctorIsNotMatchedByPatientId() {
+        // Role decides which id is compared: as DOCTOR, user 10 (the patient here) is not the doctor
+        when(appointmentRepository.findById(5L)).thenReturn(Optional.of(appointment(5L, 10L, START, END)));
+
+        assertThatThrownBy(() -> service.cancel(5L, 10L, CancelledBy.DOCTOR))
+                .isInstanceOf(ResourceNotFoundException.class);
+    }
+
+    @Test
+    void cancel_patientIsNotMatchedByDoctorUserId() {
+        when(appointmentRepository.findById(5L)).thenReturn(Optional.of(appointment(5L, 10L, START, END)));
+
+        assertThatThrownBy(() -> service.cancel(5L, 4L, CancelledBy.PATIENT))
+                .isInstanceOf(ResourceNotFoundException.class);
+    }
+
+    @Test
+    void cancel_doctorCannotCancelAStartedAppointment() {
+        Appointment a = appointment(5L, 10L, NOW.toLocalDate().atTime(10, 0), NOW.toLocalDate().atTime(10, 30));
+        when(appointmentRepository.findById(5L)).thenReturn(Optional.of(a));
+
+        assertThatThrownBy(() -> service.cancel(5L, 4L, CancelledBy.DOCTOR))
+                .isInstanceOf(AppointmentNotCancellableException.class);
+    }
+
+    @Test
     void cancel_someoneElsesAppointmentLooksMissing() {
         when(appointmentRepository.findById(5L)).thenReturn(Optional.of(appointment(5L, 10L, START, END)));
 
-        assertThatThrownBy(() -> service.cancel(5L, 99L, false))
+        assertThatThrownBy(() -> service.cancel(5L, 99L, CancelledBy.PATIENT))
                 .isInstanceOf(ResourceNotFoundException.class);
     }
 
@@ -187,24 +247,24 @@ class AppointmentServiceImplTest {
     void cancel_adminCanCancelAnyAppointment() {
         when(appointmentRepository.findById(5L)).thenReturn(Optional.of(appointment(5L, 10L, START, END)));
 
-        assertThat(service.cancel(5L, 1L, true).status()).isEqualTo(AppointmentStatus.CANCELLED);
+        assertThat(service.cancel(5L, 1L, CancelledBy.ADMIN).status()).isEqualTo(AppointmentStatus.CANCELLED);
     }
 
     @Test
     void cancel_unknownAppointmentIsNotFound() {
         when(appointmentRepository.findById(5L)).thenReturn(Optional.empty());
 
-        assertThatThrownBy(() -> service.cancel(5L, 10L, false))
+        assertThatThrownBy(() -> service.cancel(5L, 10L, CancelledBy.PATIENT))
                 .isInstanceOf(ResourceNotFoundException.class);
     }
 
     @Test
     void cancel_alreadyCancelledIsRejected() {
         Appointment a = appointment(5L, 10L, START, END);
-        a.cancel(NOW.minusDays(1));
+        a.cancel(NOW.minusDays(1), CancelledBy.PATIENT);
         when(appointmentRepository.findById(5L)).thenReturn(Optional.of(a));
 
-        assertThatThrownBy(() -> service.cancel(5L, 10L, false))
+        assertThatThrownBy(() -> service.cancel(5L, 10L, CancelledBy.PATIENT))
                 .isInstanceOf(AppointmentNotCancellableException.class)
                 .hasMessageContaining("zaten");
     }
@@ -215,7 +275,7 @@ class AppointmentServiceImplTest {
         Appointment a = appointment(5L, 10L, NOW.toLocalDate().atTime(10, 0), NOW.toLocalDate().atTime(10, 30));
         when(appointmentRepository.findById(5L)).thenReturn(Optional.of(a));
 
-        assertThatThrownBy(() -> service.cancel(5L, 10L, false))
+        assertThatThrownBy(() -> service.cancel(5L, 10L, CancelledBy.PATIENT))
                 .isInstanceOf(AppointmentNotCancellableException.class);
         assertThat(a.getStatus()).isEqualTo(AppointmentStatus.BOOKED);
     }
@@ -276,5 +336,32 @@ class AppointmentServiceImplTest {
                 .thenReturn(List.of(appointment(5L, 10L, START, END)));
 
         assertThat(service.getDoctorAppointments(4L, MONDAY)).hasSize(1);
+    }
+
+    // ---------- search (admin) ----------
+
+    @Test
+    void search_rejectsReversedRange() {
+        assertThatThrownBy(() -> service.search(new AppointmentSearch(MONDAY, MONDAY.minusDays(1), null, null, null)))
+                .isInstanceOf(InvalidDateRangeException.class);
+        verifyNoInteractions(appointmentRepository);
+    }
+
+    @Test
+    void search_rejectsTooLongRange() {
+        assertThatThrownBy(() -> service.search(new AppointmentSearch(
+                MONDAY, MONDAY.plusDays(AppointmentServiceImpl.MAX_SEARCH_DAYS + 1), null, null, null)))
+                .isInstanceOf(InvalidDateRangeException.class)
+                .hasMessageContaining(String.valueOf(AppointmentServiceImpl.MAX_SEARCH_DAYS));
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void search_withoutDatesQueriesFromToday() {
+        when(appointmentRepository.findAll(any(org.springframework.data.jpa.domain.Specification.class),
+                any(org.springframework.data.domain.Sort.class))).thenReturn(List.of(appointment(5L, 10L, START, END)));
+
+        assertThat(service.search(new AppointmentSearch(null, null, null, null, null)))
+                .extracting(AppointmentResponse::id).containsExactly(5L);
     }
 }

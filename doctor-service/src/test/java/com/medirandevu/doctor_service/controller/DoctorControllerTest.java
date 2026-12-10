@@ -1,5 +1,7 @@
 package com.medirandevu.doctor_service.controller;
 
+import org.springframework.data.domain.Sort;
+import org.springframework.data.domain.PageRequest;
 import com.medirandevu.doctor_service.config.GlobalExceptionHandler;
 import com.medirandevu.doctor_service.dto.*;
 import com.medirandevu.doctor_service.exception.DuplicateResourceException;
@@ -7,6 +9,8 @@ import com.medirandevu.doctor_service.exception.InvalidScheduleException;
 import com.medirandevu.doctor_service.exception.ResourceNotFoundException;
 import com.medirandevu.doctor_service.service.interfaces.DoctorService;
 import com.medirandevu.doctor_service.service.interfaces.ScheduleService;
+import com.medirandevu.doctor_service.service.interfaces.TimeOffService;
+import com.medirandevu.doctor_service.exception.InvalidTimeOffException;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -26,6 +30,7 @@ import java.util.List;
 
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.*;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
@@ -39,11 +44,12 @@ class DoctorControllerTest {
 
     @Mock DoctorService doctorService;
     @Mock ScheduleService scheduleService;
+    @Mock TimeOffService timeOffService;
 
     private MockMvc mockMvc;
 
     private static final DoctorResponse DOCTOR =
-            new DoctorResponse(1L, 7L, "Ayşe", "Yılmaz", "Uzm. Dr.", 3L, "Kardiyoloji");
+            new DoctorResponse(1L, 7L, "Ayşe", "Yılmaz", "Uzm. Dr.", 3L, "Kardiyoloji", true);
 
     // Mimics the JWT filter: principal name = auth-service user id
     private static final UsernamePasswordAuthenticationToken DOCTOR_AUTH =
@@ -54,7 +60,7 @@ class DoctorControllerTest {
         LocalValidatorFactoryBean validator = new LocalValidatorFactoryBean();
         validator.afterPropertiesSet();
 
-        mockMvc = MockMvcBuilders.standaloneSetup(new DoctorController(doctorService, scheduleService))
+        mockMvc = MockMvcBuilders.standaloneSetup(new DoctorController(doctorService, scheduleService, timeOffService))
                 .setControllerAdvice(new GlobalExceptionHandler())
                 .setValidator(validator)
                 .build();
@@ -62,23 +68,76 @@ class DoctorControllerTest {
 
     // ---------- list / get ----------
 
-    @Test
-    void getDoctors_withoutFilter_passesNullDepartment() throws Exception {
-        when(doctorService.getAll(null)).thenReturn(List.of(DOCTOR));
-
-        mockMvc.perform(get("/api/doctors"))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$[0].id").value(1))
-                .andExpect(jsonPath("$[0].departmentName").value("Kardiyoloji"));
+    private static PageResponse<DoctorResponse> page(DoctorResponse... doctors) {
+        return new PageResponse<>(List.of(doctors), 0, 5, doctors.length, 1);
     }
 
     @Test
-    void getDoctors_withDepartmentFilter() throws Exception {
-        when(doctorService.getAll(3L)).thenReturn(List.of(DOCTOR));
+    void getDoctors_withoutParameters_usesFirstPageOf5SortedById() throws Exception {
+        when(doctorService.getAll(isNull(), isNull(), any())).thenReturn(page(DOCTOR));
 
-        mockMvc.perform(get("/api/doctors").param("departmentId", "3"))
+        mockMvc.perform(get("/api/doctors"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.length()").value(1));
+                .andExpect(jsonPath("$.content[0].id").value(1))
+                .andExpect(jsonPath("$.content[0].departmentName").value("Kardiyoloji"))
+                .andExpect(jsonPath("$.totalElements").value(1))
+                .andExpect(jsonPath("$.totalPages").value(1));
+
+        verify(doctorService).getAll(null, null, PageRequest.of(0, 5, Sort.by("id")));
+    }
+
+    @Test
+    void getDoctors_passesFiltersPageAndSort() throws Exception {
+        when(doctorService.getAll(eq(3L), eq("yıl"), any())).thenReturn(page(DOCTOR));
+
+        mockMvc.perform(get("/api/doctors")
+                        .param("departmentId", "3").param("q", "yıl")
+                        .param("page", "2").param("size", "12")
+                        .param("sortBy", "lastName").param("ascending", "false"))
+                .andExpect(status().isOk());
+
+        verify(doctorService).getAll(3L, "yıl", PageRequest.of(2, 12,
+                Sort.by(Sort.Direction.DESC, "lastName").and(Sort.by(Sort.Direction.DESC, "id"))));
+    }
+
+    @Test
+    void getDoctors_tooLargePageSizeIsCapped() throws Exception {
+        when(doctorService.getAll(any(), any(), any())).thenReturn(page());
+
+        mockMvc.perform(get("/api/doctors").param("size", "100000").param("page", "-4"))
+                .andExpect(status().isOk());
+
+        verify(doctorService).getAll(null, null, PageRequest.of(0, DoctorController.MAX_PAGE_SIZE, Sort.by("id")));
+    }
+
+    @Test
+    void getDoctors_unknownSortFieldIs400() throws Exception {
+        mockMvc.perform(get("/api/doctors").param("sortBy", "userId"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.title").value("Invalid parameter"))
+                .andExpect(jsonPath("$.detail").value(org.hamcrest.Matchers.containsString("userId")));
+        verifyNoInteractions(doctorService);
+    }
+
+    @Test
+    void getDoctors_onlyOfferedSortFieldsAreAccepted() throws Exception {
+        // (an empty sortBy falls back to the default "id", like a missing one)
+        for (String field : List.of("password", "active", "department.id", "userId")) {
+            mockMvc.perform(get("/api/doctors").param("sortBy", field)).andExpect(status().isBadRequest());
+        }
+        verifyNoInteractions(doctorService);
+    }
+
+    @Test
+    void getAllDoctors_passesSearchAndPage() throws Exception {
+        when(doctorService.getAllForAdmin(eq("ayşe"), any())).thenReturn(page(DOCTOR));
+
+        mockMvc.perform(get("/api/doctors/all").param("q", "ayşe").param("sortBy", "department"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.content[0].active").value(true));
+
+        verify(doctorService).getAllForAdmin("ayşe", PageRequest.of(0, 5,
+                Sort.by("department.name").and(Sort.by("id"))));
     }
 
     @Test
@@ -299,5 +358,123 @@ class DoctorControllerTest {
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.title").value("Invalid schedule"))
                 .andExpect(jsonPath("$.detail").value("MONDAY günü birden fazla kez gönderildi"));
+    }
+
+    @Test
+    void unknownPathIs404NotServerError() throws Exception {
+        mockMvc.perform(get("/api/doctors/1/unknown")).andExpect(status().isNotFound());
+    }
+
+    // ---------- /me/time-off ----------
+
+    private static final LocalDate OFF = LocalDate.of(2099, 1, 5);
+
+    @Test
+    void getMyTimeOff_usesTheCallersUserId() throws Exception {
+        when(timeOffService.getMyTimeOff(7L)).thenReturn(List.of(
+                new TimeOffResponse(OFF, "Kongre"), new TimeOffResponse(OFF.plusDays(1), null)));
+
+        mockMvc.perform(get("/api/doctors/me/time-off").principal(DOCTOR_AUTH))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].date").value("2099-01-05"))
+                .andExpect(jsonPath("$[0].reason").value("Kongre"))
+                .andExpect(jsonPath("$[1].date").value("2099-01-06"));
+    }
+
+    @Test
+    void addMyTimeOff_returns201WithTheNewlyClosedDays() throws Exception {
+        when(timeOffService.addMyTimeOff(eq(7L), any())).thenReturn(List.of(new TimeOffResponse(OFF, "İzin")));
+
+        mockMvc.perform(post("/api/doctors/me/time-off")
+                        .principal(DOCTOR_AUTH)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"from\":\"2099-01-05\",\"to\":\"2099-01-07\",\"reason\":\"İzin\"}"))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$[0].date").value("2099-01-05"));
+
+        verify(timeOffService).addMyTimeOff(7L, new TimeOffRequest(OFF, OFF.plusDays(2), "İzin"));
+    }
+
+    @Test
+    void addMyTimeOff_withoutFromIs400() throws Exception {
+        mockMvc.perform(post("/api/doctors/me/time-off")
+                        .principal(DOCTOR_AUTH)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"to\":\"2099-01-07\"}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.errors.from").exists());
+        verifyNoInteractions(timeOffService);
+    }
+
+    @Test
+    void addMyTimeOff_tooLongReasonIs400() throws Exception {
+        mockMvc.perform(post("/api/doctors/me/time-off")
+                        .principal(DOCTOR_AUTH)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"from\":\"2099-01-05\",\"reason\":\"" + "x".repeat(201) + "\"}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.errors.reason").exists());
+        verifyNoInteractions(timeOffService);
+    }
+
+    @Test
+    void addMyTimeOff_invalidDateIs400() throws Exception {
+        mockMvc.perform(post("/api/doctors/me/time-off")
+                        .principal(DOCTOR_AUTH)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"from\":\"2099-13-40\"}"))
+                .andExpect(status().isBadRequest());
+        verifyNoInteractions(timeOffService);
+    }
+
+    @Test
+    void addMyTimeOff_ruleViolationFromServiceIs400WithItsMessage() throws Exception {
+        when(timeOffService.addMyTimeOff(eq(7L), any()))
+                .thenThrow(new InvalidTimeOffException("Geçmiş bir tarih kapatılamaz"));
+
+        mockMvc.perform(post("/api/doctors/me/time-off")
+                        .principal(DOCTOR_AUTH)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"from\":\"2000-01-01\"}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.title").value("Invalid time off"))
+                .andExpect(jsonPath("$.detail").value("Geçmiş bir tarih kapatılamaz"));
+    }
+
+    @Test
+    void addMyTimeOff_withoutDoctorProfileIs404() throws Exception {
+        when(timeOffService.addMyTimeOff(eq(7L), any()))
+                .thenThrow(new ResourceNotFoundException("Bu hesaba bağlı doktor profili yok"));
+
+        mockMvc.perform(post("/api/doctors/me/time-off")
+                        .principal(DOCTOR_AUTH)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"from\":\"2099-01-05\"}"))
+                .andExpect(status().isNotFound());
+    }
+
+    @Test
+    void delMyTimeOff_opensTheDayFromThePathAndReturns204() throws Exception {
+        mockMvc.perform(delete("/api/doctors/me/time-off/2099-01-05").principal(DOCTOR_AUTH))
+                .andExpect(status().isNoContent())
+                .andExpect(content().string(""));
+
+        verify(timeOffService).removeMyTimeOff(7L, OFF);
+    }
+
+    @Test
+    void delMyTimeOff_invalidDateIs400() throws Exception {
+        mockMvc.perform(delete("/api/doctors/me/time-off/abc").principal(DOCTOR_AUTH))
+                .andExpect(status().isBadRequest());
+        verifyNoInteractions(timeOffService);
+    }
+
+    @Test
+    void delMyTimeOff_withoutDateIsNotTheDeleteEndpoint() throws Exception {
+        // The old DELETE /me/time-off (no date) must not exist any more
+        mockMvc.perform(delete("/api/doctors/me/time-off").principal(DOCTOR_AUTH))
+                .andExpect(status().isMethodNotAllowed())
+                .andExpect(jsonPath("$.title").value("Method not allowed"));
+        verifyNoInteractions(timeOffService);
     }
 }

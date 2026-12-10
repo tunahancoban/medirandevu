@@ -1,5 +1,11 @@
 package com.medirandevu.doctor_service.service.classes;
 
+import org.springframework.data.domain.Sort;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.PageImpl;
+import org.springframework.data.domain.Page;
+import com.medirandevu.doctor_service.dto.PageResponse;
 import com.medirandevu.doctor_service.dto.CreateDoctorRequest;
 import com.medirandevu.doctor_service.dto.DoctorResponse;
 import com.medirandevu.doctor_service.entity.Department;
@@ -18,7 +24,9 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import java.util.List;
 import java.util.Optional;
 
+import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.tuple;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
@@ -41,24 +49,57 @@ class DoctorServiceImplTest {
     }
 
     private final DoctorResponse expected =
-            new DoctorResponse(1L, 7L, "Ayşe", "Yılmaz", "Uzm. Dr.", 3L, "Kardiyoloji");
+            new DoctorResponse(1L, 7L, "Ayşe", "Yılmaz", "Uzm. Dr.", 3L, "Kardiyoloji", true);
 
     // ---------- getAll ----------
 
-    @Test
-    void getAll_withoutDepartment_returnsAllActiveDoctors() {
-        when(doctorRepository.findAllByActiveTrue()).thenReturn(List.of(doctor(1L, 7L)));
+    private static final Pageable FIRST_PAGE = PageRequest.of(0, 5, Sort.by("id"));
 
-        assertThat(doctorService.getAll(null)).containsExactly(expected);
-        verify(doctorRepository, never()).findAllByDepartmentIdAndActiveTrue(anyLong());
+    @Test
+    void getAll_searchesActiveDoctorsOnlyWithThePreparedTerm() {
+        when(doctorRepository.search(3L, "yilmaz", true, FIRST_PAGE))
+                .thenReturn(new PageImpl<>(List.of(doctor(1L, 7L)), FIRST_PAGE, 1));
+
+        PageResponse<DoctorResponse> result = doctorService.getAll(3L, " YILMAZ ", FIRST_PAGE);
+
+        assertThat(result.content()).containsExactly(expected);
+        assertThat(result.totalElements()).isEqualTo(1);
+        assertThat(result.page()).isZero();
     }
 
     @Test
-    void getAll_withDepartment_filtersByDepartment() {
-        when(doctorRepository.findAllByDepartmentIdAndActiveTrue(3L)).thenReturn(List.of(doctor(1L, 7L)));
+    void getAll_withoutSearchPassesEmptyTerm() {
+        when(doctorRepository.search(null, "", true, FIRST_PAGE)).thenReturn(Page.empty(FIRST_PAGE));
 
-        assertThat(doctorService.getAll(3L)).containsExactly(expected);
-        verify(doctorRepository, never()).findAllByActiveTrue();
+        assertThat(doctorService.getAll(null, null, FIRST_PAGE).content()).isEmpty();
+    }
+
+    @Test
+    void getAll_foldsEveryTurkishIAndEscapesWildcards() {
+        when(doctorRepository.search(any(), any(), anyBoolean(), any())).thenReturn(Page.empty(FIRST_PAGE));
+
+        doctorService.getAll(null, "IŞIK", FIRST_PAGE);
+        doctorService.getAll(null, "ışık", FIRST_PAGE);
+        doctorService.getAll(null, "İpek", FIRST_PAGE);
+        doctorService.getAll(null, "a%b_c\\", FIRST_PAGE);
+        doctorService.getAll(null, "   ", FIRST_PAGE);
+
+        verify(doctorRepository, times(2)).search(null, "işik", true, FIRST_PAGE);
+        verify(doctorRepository).search(null, "ipek", true, FIRST_PAGE);
+        verify(doctorRepository).search(null, "a\\%b\\_c\\\\", true, FIRST_PAGE);
+        verify(doctorRepository).search(null, "", true, FIRST_PAGE);
+    }
+
+    @Test
+    void getAllForAdmin_includesInactiveDoctors() {
+        Doctor inactive = doctor(2L, 8L);
+        inactive.setActive(false);
+        when(doctorRepository.search(null, "", false, FIRST_PAGE))
+                .thenReturn(new PageImpl<>(List.of(doctor(1L, 7L), inactive), FIRST_PAGE, 2));
+
+        assertThat(doctorService.getAllForAdmin(null, FIRST_PAGE).content())
+                .extracting(DoctorResponse::id, DoctorResponse::active)
+                .containsExactly(tuple(1L, true), tuple(2L, false));
     }
 
     // ---------- getById / getByUserId ----------

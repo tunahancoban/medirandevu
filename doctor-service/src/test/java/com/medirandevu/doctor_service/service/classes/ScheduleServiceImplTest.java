@@ -11,6 +11,7 @@ import com.medirandevu.doctor_service.exception.InvalidScheduleException;
 import com.medirandevu.doctor_service.exception.ResourceNotFoundException;
 import com.medirandevu.doctor_service.repository.DoctorRepository;
 import com.medirandevu.doctor_service.repository.ScheduleRepository;
+import com.medirandevu.doctor_service.repository.TimeOffRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -39,6 +40,7 @@ class ScheduleServiceImplTest {
 
     @Mock ScheduleRepository scheduleRepository;
     @Mock DoctorRepository doctorRepository;
+    @Mock TimeOffRepository timeOffRepository;
 
     private ScheduleServiceImpl scheduleService;
 
@@ -46,7 +48,7 @@ class ScheduleServiceImplTest {
 
     @BeforeEach
     void setUp() {
-        scheduleService = new ScheduleServiceImpl(scheduleRepository, doctorRepository, CLOCK);
+        scheduleService = new ScheduleServiceImpl(scheduleRepository, doctorRepository, timeOffRepository, CLOCK);
     }
 
     private Schedule schedule(DayOfWeek day, LocalTime start, LocalTime end, int slot) {
@@ -406,5 +408,49 @@ class ScheduleServiceImplTest {
 
         assertThatThrownBy(() -> scheduleService.validateSlot(99L, FRI.atTime(9, 0)))
                 .isInstanceOf(ResourceNotFoundException.class);
+    }
+
+    // ---------- closed days (time off) ----------
+
+    @Test
+    void getSlots_returnsEmptyOnAClosedDayWithoutReadingTheSchedule() {
+        when(doctorRepository.existsById(1L)).thenReturn(true);
+        when(doctorRepository.existsByIdAndActiveTrue(1L)).thenReturn(true);
+        when(timeOffRepository.existsByDoctorIdAndOffDate(1L, FRI)).thenReturn(true);
+
+        assertThat(scheduleService.getSlots(1L, FRI)).isEmpty();
+        verifyNoInteractions(scheduleRepository);
+    }
+
+    @Test
+    void getSlots_otherDaysAreNotAffectedByAClosedDay() {
+        when(doctorRepository.existsById(1L)).thenReturn(true);
+        when(doctorRepository.existsByIdAndActiveTrue(1L)).thenReturn(true);
+        when(timeOffRepository.existsByDoctorIdAndOffDate(1L, FRI)).thenReturn(false);
+        when(scheduleRepository.findByDoctorIdAndDayOfWeek(1L, FRIDAY)).thenReturn(Optional.of(
+                schedule(FRIDAY, LocalTime.of(9, 0), LocalTime.of(10, 0), 30)));
+
+        assertThat(scheduleService.getSlots(1L, FRI)).hasSize(2);
+    }
+
+    @Test
+    void validateSlot_rejectsAClosedDayWithItsReason() {
+        activeDoctorWorkingFriday();
+        when(timeOffRepository.existsByDoctorIdAndOffDate(1L, FRI)).thenReturn(true);
+
+        // 09:30 is a valid slot on the weekly schedule, but the doctor closed the day
+        SlotValidationResponse result = scheduleService.validateSlot(1L, FRI.atTime(9, 30));
+        assertThat(result.valid()).isFalse();
+        assertThat(result.reason()).isEqualTo("Doktor bu tarihte çalışmıyor");
+        assertThat(result.doctorUserId()).isNull();
+    }
+
+    @Test
+    void validateSlot_inactiveDoctorDoesNotLookAtClosedDays() {
+        when(doctorRepository.findById(1L))
+                .thenReturn(Optional.of(Doctor.builder().id(1L).userId(7L).active(false).build()));
+
+        assertThat(scheduleService.validateSlot(1L, FRI.atTime(9, 0)).reason()).contains("aktif değil");
+        verifyNoInteractions(timeOffRepository);
     }
 }

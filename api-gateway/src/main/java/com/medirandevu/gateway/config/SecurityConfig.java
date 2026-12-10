@@ -43,7 +43,8 @@ public class SecurityConfig {
                                 "/swagger-ui/**",
                                 "/v3/api-docs/**",
                                 "/api-docs/**").permitAll()
-                        .requestMatchers("/api/doctors/me", "/api/doctors/me/**").authenticated()
+                        // Admin's full doctor list (inactive included) must not fall under the public GET rule
+                        .requestMatchers("/api/doctors/me", "/api/doctors/me/**", "/api/doctors/all").authenticated()
                         .requestMatchers(HttpMethod.GET,
                                 "/api/doctors", "/api/doctors/**",
                                 "/api/departments", "/api/departments/**",

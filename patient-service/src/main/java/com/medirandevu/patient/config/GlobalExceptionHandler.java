@@ -1,6 +1,7 @@
 package com.medirandevu.patient.config;
 
 import com.medirandevu.patient.exception.DuplicateResourceException;
+import com.medirandevu.patient.exception.InvalidPageRequestException;
 import com.medirandevu.patient.exception.ResourceNotFoundException;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.dao.DataIntegrityViolationException;
@@ -33,6 +34,12 @@ public class GlobalExceptionHandler {
     }
 
     // 409 – the user already has a patient profile
+    // 400 – ?sortBy= names a field the list does not offer
+    @ExceptionHandler(InvalidPageRequestException.class)
+    public ProblemDetail handleInvalidPageRequest(InvalidPageRequestException ex) {
+        return problem(HttpStatus.BAD_REQUEST, "Invalid parameter", ex.getMessage());
+    }
+
     @ExceptionHandler(DuplicateResourceException.class)
     public ProblemDetail handleDuplicate(DuplicateResourceException ex) {
         return problem(HttpStatus.CONFLICT, "Conflict", ex.getMessage());

@@ -1,6 +1,9 @@
 package com.medirandevu.appointment.controller;
 
 import com.medirandevu.appointment.dto.AppointmentResponse;
+import com.medirandevu.appointment.dto.AppointmentSearch;
+import com.medirandevu.appointment.entity.AppointmentStatus;
+import com.medirandevu.appointment.entity.CancelledBy;
 import com.medirandevu.appointment.dto.AvailableSlotResponse;
 import com.medirandevu.appointment.dto.CreateAppointmentRequest;
 import com.medirandevu.appointment.services.interfaces.AppointmentService;
@@ -9,6 +12,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.*;
@@ -39,13 +43,13 @@ public class AppointmentController {
         return ResponseEntity.ok(appointmentService.getMyAppointments(currentUserId(authentication)));
     }
 
-    // Patients may cancel only their own appointments; admins any (checked in the service)
+    // Patients cancel their own bookings, doctors the bookings with them, admins any (checked in the service)
     @PatchMapping("/{id}/cancel")
-    @PreAuthorize("hasAnyRole('PATIENT', 'ADMIN')")
+    @PreAuthorize("hasAnyRole('PATIENT', 'DOCTOR', 'ADMIN')")
     public ResponseEntity<AppointmentResponse> cancelAppointment(@PathVariable Long id,
                                                                  Authentication authentication) {
         return ResponseEntity.ok(
-                appointmentService.cancel(id, currentUserId(authentication), isAdmin(authentication)));
+                appointmentService.cancel(id, currentUserId(authentication), callerRole(authentication)));
     }
 
     // The logged-in doctor's appointments: one day with ?date=2026-12-08, otherwise upcoming active ones
@@ -55,6 +59,19 @@ public class AppointmentController {
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate date,
             Authentication authentication) {
         return ResponseEntity.ok(appointmentService.getDoctorAppointments(currentUserId(authentication), date));
+    }
+
+    // Admin: all appointments, filtered, e.g. /api/appointments?from=2026-12-01&to=2026-12-31&doctorId=1&status=BOOKED
+    @GetMapping
+    @PreAuthorize("hasRole('ADMIN')")
+    public ResponseEntity<List<AppointmentResponse>> searchAppointments(
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to,
+            @RequestParam(required = false) Long doctorId,
+            @RequestParam(required = false) Long patientId,
+            @RequestParam(required = false) AppointmentStatus status) {
+        return ResponseEntity.ok(appointmentService.search(
+                new AppointmentSearch(from, to, doctorId, patientId, status)));
     }
 
     // Public (allowed in SecurityConfig): free slots of a doctor on one day,
@@ -71,8 +88,13 @@ public class AppointmentController {
         return Long.valueOf(authentication.getName());
     }
 
-    private boolean isAdmin(Authentication authentication) {
+    // The role from the gateway (ROLE_PATIENT, ...) as the one who cancels; @PreAuthorize allows only these
+    private CancelledBy callerRole(Authentication authentication) {
         return authentication.getAuthorities().stream()
-                .anyMatch(a -> "ROLE_ADMIN".equals(a.getAuthority()));
+                .map(a -> a.getAuthority())
+                .filter(a -> a.startsWith("ROLE_"))
+                .map(a -> CancelledBy.valueOf(a.substring("ROLE_".length())))
+                .findFirst()
+                .orElseThrow(() -> new AccessDeniedException("Rol bulunamadı"));
     }
 }

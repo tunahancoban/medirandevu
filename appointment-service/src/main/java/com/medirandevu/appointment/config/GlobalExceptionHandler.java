@@ -37,6 +37,11 @@ public class GlobalExceptionHandler {
         return problem(HttpStatus.UNPROCESSABLE_CONTENT, "Slot not available", ex.getMessage());
     }
 
+    @ExceptionHandler(InvalidDateRangeException.class)
+    public ProblemDetail handleInvalidDateRange(InvalidDateRangeException ex) {
+        return problem(HttpStatus.BAD_REQUEST, "Invalid date range", ex.getMessage());
+    }
+
     @ExceptionHandler(SlotAlreadyBookedException.class)
     public ProblemDetail handleSlotAlreadyBooked(SlotAlreadyBookedException ex) {
         return problem(HttpStatus.CONFLICT, "Slot already booked", ex.getMessage());

@@ -2,6 +2,7 @@ package com.medirandevu.doctor_service.service.classes;
 
 import com.medirandevu.doctor_service.dto.CreateDoctorRequest;
 import com.medirandevu.doctor_service.dto.DoctorResponse;
+import com.medirandevu.doctor_service.dto.PageResponse;
 import com.medirandevu.doctor_service.dto.UpdateDoctorRequest;
 import com.medirandevu.doctor_service.entity.Department;
 import com.medirandevu.doctor_service.entity.Doctor;
@@ -10,12 +11,13 @@ import com.medirandevu.doctor_service.exception.ResourceNotFoundException;
 import com.medirandevu.doctor_service.repository.DepartmentRepository;
 import com.medirandevu.doctor_service.repository.DoctorRepository;
 import com.medirandevu.doctor_service.service.interfaces.DoctorService;
-import org.apache.catalina.User;
 import org.springframework.transaction.annotation.Transactional;
 import lombok.RequiredArgsConstructor;
+import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 
 import java.util.List;
+import java.util.Locale;
 
 @Service
 @RequiredArgsConstructor
@@ -25,11 +27,17 @@ public class DoctorServiceImpl implements DoctorService {
     private final DepartmentRepository departmentRepository;
 
     @Override
-    public List<DoctorResponse> getAll(Long departmentId) {
-        List<Doctor> doctors = (departmentId == null)
-                ? doctorRepository.findAllByActiveTrue()
-                : doctorRepository.findAllByDepartmentIdAndActiveTrue(departmentId);
-        return doctors.stream().map(this::toResponse).toList();
+    public PageResponse<DoctorResponse> getAll(Long departmentId, String query, Pageable pageable) {
+        return PageResponse.of(doctorRepository
+                .search(departmentId, searchTerm(query), true, pageable)
+                .map(this::toResponse));
+    }
+
+    @Override
+    public PageResponse<DoctorResponse> getAllForAdmin(String query, Pageable pageable) {
+        return PageResponse.of(doctorRepository
+                .search(null, searchTerm(query), false, pageable)
+                .map(this::toResponse));
     }
 
     @Override
@@ -78,12 +86,23 @@ public class DoctorServiceImpl implements DoctorService {
         return toResponse(doctor);
     }
 
+    // The search text as DoctorRepository.search expects it: every Turkish i folded to "i" (the query
+    // does the same to the names), lower-case, LIKE wildcards escaped; "" means no search
+    private static String searchTerm(String query) {
+        if (query == null || query.isBlank()) {
+            return "";
+        }
+        String folded = query.trim().replace('I', 'i').replace('İ', 'i').replace('ı', 'i').toLowerCase(Locale.ROOT);
+        return folded.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_");
+    }
+
     // Expects the department to be loaded already (see @EntityGraph queries)
     public DoctorResponse toResponse(Doctor d) {
         return new DoctorResponse(
                 d.getId(), d.getUserId(),
                 d.getFirstName(), d.getLastName(), d.getTitle(),
-                d.getDepartment().getId(), d.getDepartment().getName());
+                d.getDepartment().getId(), d.getDepartment().getName(),
+                d.isActive());
     }
 
     public Department getDepartment(Long departmentId){

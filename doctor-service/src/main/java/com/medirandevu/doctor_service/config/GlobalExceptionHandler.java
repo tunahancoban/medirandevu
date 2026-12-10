@@ -1,13 +1,18 @@
 package com.medirandevu.doctor_service.config;
 
 import com.medirandevu.doctor_service.exception.DuplicateResourceException;
+import com.medirandevu.doctor_service.exception.InvalidPageRequestException;
 import com.medirandevu.doctor_service.exception.InvalidScheduleException;
+import com.medirandevu.doctor_service.exception.InvalidTimeOffException;
 import com.medirandevu.doctor_service.exception.ResourceNotFoundException;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ProblemDetail;
 import org.springframework.http.converter.HttpMessageNotReadableException;
+import org.springframework.web.HttpRequestMethodNotSupportedException;
+import org.springframework.web.servlet.NoHandlerFoundException;
+import org.springframework.web.servlet.resource.NoResourceFoundException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.MissingServletRequestParameterException;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
@@ -34,6 +39,16 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(DuplicateResourceException.class)
     public ProblemDetail handleDuplicate(DuplicateResourceException ex) {
         return problem(HttpStatus.CONFLICT, "Conflict", ex.getMessage());
+    }
+
+    @ExceptionHandler(InvalidPageRequestException.class)
+    public ProblemDetail handleInvalidPageRequest(InvalidPageRequestException ex) {
+        return problem(HttpStatus.BAD_REQUEST, "Invalid parameter", ex.getMessage());
+    }
+
+    @ExceptionHandler(InvalidTimeOffException.class)
+    public ProblemDetail handleInvalidTimeOff(InvalidTimeOffException ex) {
+        return problem(HttpStatus.BAD_REQUEST, "Invalid time off", ex.getMessage());
     }
 
     @ExceptionHandler(InvalidScheduleException.class)
@@ -87,6 +102,19 @@ public class GlobalExceptionHandler {
     public ProblemDetail handleTypeMismatch(MethodArgumentTypeMismatchException ex) {
         return problem(HttpStatus.BAD_REQUEST, "Invalid parameter",
                 "Parametre değeri geçersiz: " + ex.getName());
+    }
+
+    // 404 – no controller mapped to this path (otherwise the catch-all below would turn it into 500)
+    @ExceptionHandler({NoResourceFoundException.class, NoHandlerFoundException.class})
+    public ProblemDetail handleNoResource(Exception ex) {
+        return problem(HttpStatus.NOT_FOUND, "Not found", "Adres bulunamadı");
+    }
+
+    // 405 – path exists but not for this HTTP method, e.g. DELETE /api/doctors/me/time-off without a date
+    @ExceptionHandler(HttpRequestMethodNotSupportedException.class)
+    public ProblemDetail handleMethodNotSupported(HttpRequestMethodNotSupportedException ex) {
+        return problem(HttpStatus.METHOD_NOT_ALLOWED, "Method not allowed",
+                "Bu adres " + ex.getMethod() + " isteğini desteklemiyor");
     }
 
     // 500 – anything else; full details go to the log, not to the client

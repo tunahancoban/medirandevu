@@ -7,4 +7,6 @@ public record DoctorResponse(
         String lastName,
         String title,
         Long departmentId,
-        String departmentName) {}
+        String departmentName,
+        // false: hidden from public listings and booking; only admins see such doctors
+        boolean active) {}

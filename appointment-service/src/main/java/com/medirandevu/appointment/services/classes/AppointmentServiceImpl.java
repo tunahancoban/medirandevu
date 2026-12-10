@@ -3,10 +3,12 @@ package com.medirandevu.appointment.services.classes;
 import com.medirandevu.appointment.client.DoctorClient;
 import com.medirandevu.appointment.client.SlotValidationResponse;
 import com.medirandevu.appointment.dto.AppointmentResponse;
+import com.medirandevu.appointment.dto.AppointmentSearch;
 import com.medirandevu.appointment.dto.AvailableSlotResponse;
 import com.medirandevu.appointment.dto.CreateAppointmentRequest;
 import com.medirandevu.appointment.entity.Appointment;
 import com.medirandevu.appointment.entity.AppointmentStatus;
+import com.medirandevu.appointment.entity.CancelledBy;
 import com.medirandevu.appointment.exception.*;
 import com.medirandevu.appointment.repository.AppointmentRepository;
 import com.medirandevu.appointment.services.interfaces.AppointmentService;
@@ -18,9 +20,15 @@ import org.springframework.web.client.HttpClientErrorException;
 import org.springframework.web.client.HttpServerErrorException;
 import org.springframework.web.client.ResourceAccessException;
 
+import jakarta.persistence.criteria.Predicate;
+import org.springframework.data.domain.Sort;
+import org.springframework.data.jpa.domain.Specification;
+
 import java.time.Clock;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.temporal.ChronoUnit;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Supplier;
 
@@ -32,6 +40,11 @@ import java.util.function.Supplier;
 @Service
 @RequiredArgsConstructor
 public class AppointmentServiceImpl implements AppointmentService {
+
+    // Admin search: without dates it shows the next 30 days; one request covers at most ~3 months
+    static final int DEFAULT_SEARCH_DAYS = 30;
+    static final int MAX_SEARCH_DAYS = 92;
+
 
     private final AppointmentRepository appointmentRepository;
     private final DoctorClient doctorClient;
@@ -80,10 +93,10 @@ public class AppointmentServiceImpl implements AppointmentService {
 
     @Override
     @Transactional
-    public AppointmentResponse cancel(Long id, Long userId, boolean isAdmin) {
-        // Someone else's appointment is reported as missing, so ids of other patients' bookings don't leak
+    public AppointmentResponse cancel(Long id, Long userId, CancelledBy by) {
+        // An appointment the caller may not touch is reported as missing, so other people's ids don't leak
         Appointment appointment = appointmentRepository.findById(id)
-                .filter(a -> isAdmin || a.getPatientId().equals(userId))
+                .filter(a -> mayCancel(a, userId, by))
                 .orElseThrow(() -> new ResourceNotFoundException("Randevu bulunamadı: " + id));
 
         if (appointment.getStatus() == AppointmentStatus.CANCELLED) {
@@ -94,7 +107,7 @@ public class AppointmentServiceImpl implements AppointmentService {
             throw new AppointmentNotCancellableException("Başlamış veya geçmiş randevu iptal edilemez");
         }
 
-        appointment.cancel(now);   // saved by dirty checking when the transaction commits
+        appointment.cancel(now, by);   // saved by dirty checking when the transaction commits
         return toResponse(appointment);
     }
 
@@ -125,6 +138,40 @@ public class AppointmentServiceImpl implements AppointmentService {
         return appointments.stream().map(this::toResponse).toList();
     }
 
+    @Override
+    public List<AppointmentResponse> search(AppointmentSearch search) {
+        LocalDate from = search.from() != null ? search.from() : LocalDate.now(clock);
+        LocalDate to = search.to() != null ? search.to() : from.plusDays(DEFAULT_SEARCH_DAYS);
+        if (to.isBefore(from)) {
+            throw new InvalidDateRangeException("Bitiş tarihi başlangıçtan önce olamaz");
+        }
+        if (ChronoUnit.DAYS.between(from, to) > MAX_SEARCH_DAYS) {
+            throw new InvalidDateRangeException("Tarih aralığı en fazla " + MAX_SEARCH_DAYS + " gün olabilir");
+        }
+
+        Specification<Appointment> spec = (root, query, cb) -> {
+            List<Predicate> filters = new ArrayList<>();
+            filters.add(cb.greaterThanOrEqualTo(root.get("startTime"), from.atStartOfDay()));
+            filters.add(cb.lessThan(root.get("startTime"), to.plusDays(1).atStartOfDay()));
+            if (search.doctorId() != null) filters.add(cb.equal(root.get("doctorId"), search.doctorId()));
+            if (search.patientId() != null) filters.add(cb.equal(root.get("patientId"), search.patientId()));
+            if (search.status() != null) filters.add(cb.equal(root.get("status"), search.status()));
+            return cb.and(filters.toArray(Predicate[]::new));
+        };
+        return appointmentRepository.findAll(spec, Sort.by("startTime", "id")).stream()
+                .map(this::toResponse)
+                .toList();
+    }
+
+    private static boolean mayCancel(Appointment a, Long userId, CancelledBy by) {
+        return switch (by) {
+            case ADMIN -> true;
+            case PATIENT -> a.getPatientId().equals(userId);
+            // doctorUserId is the doctor's auth user id, the same id the gateway sends as X-User-Id
+            case DOCTOR -> a.getDoctorUserId().equals(userId);
+        };
+    }
+
     // [slot.start, slot.end) and [a.start, a.end) share at least one moment
     private static boolean overlaps(AvailableSlotResponse slot, Appointment a) {
         return slot.start().isBefore(a.getEndTime()) && a.getStartTime().isBefore(slot.end());
@@ -147,6 +194,6 @@ public class AppointmentServiceImpl implements AppointmentService {
 
     private AppointmentResponse toResponse(Appointment a) {
         return new AppointmentResponse(a.getId(), a.getDoctorId(), a.getPatientId(),
-                a.getStartTime(), a.getEndTime(), a.getStatus());
+                a.getStartTime(), a.getEndTime(), a.getStatus(), a.getCancelledBy());
     }
 }

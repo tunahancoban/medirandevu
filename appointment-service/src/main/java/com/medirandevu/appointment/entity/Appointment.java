@@ -52,9 +52,15 @@ public class Appointment {
     @Column(name = "cancelled_at")
     private LocalDateTime cancelledAt;
 
+    // Set together with cancelledAt; NULL for rows cancelled before V3
+    @Enumerated(EnumType.STRING)
+    @Column(name = "cancelled_by", length = 10)
+    private CancelledBy cancelledBy;
+
     /** Cancels this appointment; the caller checks that it is still BOOKED and in the future. */
-    public void cancel(LocalDateTime now) {
+    public void cancel(LocalDateTime now, CancelledBy by) {
         this.status = AppointmentStatus.CANCELLED;
         this.cancelledAt = now;
+        this.cancelledBy = by;
     }
 }

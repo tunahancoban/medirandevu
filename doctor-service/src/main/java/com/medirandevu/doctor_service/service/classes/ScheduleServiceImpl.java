@@ -7,6 +7,7 @@ import com.medirandevu.doctor_service.exception.InvalidScheduleException;
 import com.medirandevu.doctor_service.exception.ResourceNotFoundException;
 import com.medirandevu.doctor_service.repository.DoctorRepository;
 import com.medirandevu.doctor_service.repository.ScheduleRepository;
+import com.medirandevu.doctor_service.repository.TimeOffRepository;
 import com.medirandevu.doctor_service.service.interfaces.ScheduleService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
@@ -22,6 +23,7 @@ public class ScheduleServiceImpl implements ScheduleService {
 
     private final ScheduleRepository scheduleRepository;
     private final DoctorRepository doctorRepository;
+    private final TimeOffRepository timeOffRepository;
     private final Clock clock;
 
     @Override
@@ -82,15 +84,28 @@ public class ScheduleServiceImpl implements ScheduleService {
         if (!doctor.isActive()) {
             return SlotValidationResponse.invalid(start, "Doktor aktif değil");
         }
-        return freeSlots(doctorId, start.toLocalDate()).stream()
+        // Checked here too (not only in freeSlots) to give the patient the real reason
+        if (timeOffRepository.existsByDoctorIdAndOffDate(doctorId, start.toLocalDate())) {
+            return SlotValidationResponse.invalid(start, "Doktor bu tarihte çalışmıyor");
+        }
+        return slotsFromSchedule(doctorId, start.toLocalDate()).stream()
                 .filter(slot -> slot.start().equals(start))
                 .findFirst()
                 .map(slot -> SlotValidationResponse.ok(slot.start(), slot.end(), doctor.getUserId()))
                 .orElseGet(() -> SlotValidationResponse.invalid(start, "Bu saatte başlayan uygun bir slot yok"));
     }
 
-    // Slots of one day from the weekly schedule; callers check the doctor first
+    // Slots of one day: none on a day the doctor closed, otherwise from the weekly schedule.
+    // Callers check the doctor first.
     private List<SlotResponse> freeSlots(Long doctorId, LocalDate date) {
+        if (timeOffRepository.existsByDoctorIdAndOffDate(doctorId, date)) {
+            return List.of();                                  // doctor closed this day
+        }
+        return slotsFromSchedule(doctorId, date);
+    }
+
+    // Slots of one day from the weekly schedule only (closed days are handled by the callers)
+    private List<SlotResponse> slotsFromSchedule(Long doctorId, LocalDate date) {
         LocalDateTime now = LocalDateTime.now(clock);
         if (date.isBefore(now.toLocalDate())) {
             return List.of();                                  // past day → no slots

@@ -74,6 +74,21 @@ class ApiGatewayApplicationTests {
     }
 
     @Test
+    void adminDoctorListNeedsLogin() throws Exception {
+        assertThat(send(get("/api/doctors/all")).statusCode()).isEqualTo(401);
+
+        HttpResponse<String> response = send(get("/api/doctors/all")
+                .header("Cookie", "access_token=" + token("1", "ADMIN")));
+        assertThat(response.statusCode()).isEqualTo(200);
+        assertThat(response.body()).isEqualTo("path=/api/doctors/all id=1 role=ADMIN");
+    }
+
+    @Test
+    void adminAppointmentListNeedsLogin() throws Exception {
+        assertThat(send(get("/api/appointments?from=2026-12-01")).statusCode()).isEqualTo(401);
+    }
+
+    @Test
     void invalidTokenIsRejected() throws Exception {
         HttpResponse<String> response = send(get("/api/auth/me")
                 .header("Authorization", "Bearer not-a-jwt"));

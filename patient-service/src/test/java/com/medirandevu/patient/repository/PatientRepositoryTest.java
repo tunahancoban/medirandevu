@@ -134,4 +134,50 @@ class PatientRepositoryTest {
         assertThatThrownBy(() -> repository.saveAndFlush(patient(USER).phone(null).build()))
                 .isInstanceOf(DataIntegrityViolationException.class);
     }
+
+    // ---------- search ----------
+
+    @Test
+    void search_matchesFullNameCaseInsensitivelyAndPhone() {
+        repository.saveAndFlush(patient(USER).firstName("Ayşe").lastName("Yılmaz").phone("5551112233").build());
+        repository.saveAndFlush(patient(OTHER_USER).firstName("Mehmet").lastName("Işık").phone("5554445566").build());
+
+        // The service folds every Turkish i to "i" before searching.
+        // Only our two rows are checked: the local database may hold other patients too.
+        assertThat(matches("ayşe yil")).contains(USER).doesNotContain(OTHER_USER);
+        assertThat(matches("yilmaz")).contains(USER).doesNotContain(OTHER_USER);
+        assertThat(matches("işik")).contains(OTHER_USER).doesNotContain(USER);
+        assertThat(matches("5554445566")).contains(OTHER_USER).doesNotContain(USER);
+    }
+
+    private java.util.List<Long> matches(String term) {
+        return repository.search(term, org.springframework.data.domain.PageRequest.of(0, 50,
+                        org.springframework.data.domain.Sort.by("lastName"))).getContent().stream()
+                .map(Patient::getUserId)
+                .toList();
+    }
+
+    @Test
+    void search_treatsEscapedWildcardsLiterally() {
+        repository.saveAndFlush(patient(USER).firstName("Ayşe").build());
+
+        // "\\%" is a literal percent sign, which no name contains
+        assertThat(matches("\\%")).doesNotContain(USER);
+    }
+
+    @Test
+    void search_returnsOnlyTheRequestedPage() {
+        repository.saveAndFlush(patient(USER).firstName("Ayşe").lastName("Zzsayfa").build());
+        repository.saveAndFlush(patient(OTHER_USER).firstName("Fatma").lastName("Zzsayfa").build());
+        var byFirstName = org.springframework.data.domain.Sort.by("firstName").and(org.springframework.data.domain.Sort.by("id"));
+
+        var first = repository.search("zzsayfa", org.springframework.data.domain.PageRequest.of(0, 1, byFirstName));
+        var second = repository.search("zzsayfa", org.springframework.data.domain.PageRequest.of(1, 1, byFirstName));
+
+        assertThat(first.getContent()).extracting(Patient::getUserId).containsExactly(USER);
+        assertThat(second.getContent()).extracting(Patient::getUserId).containsExactly(OTHER_USER);
+        // the total counts every match, not only the page
+        assertThat(first.getTotalElements()).isEqualTo(2);
+        assertThat(first.getTotalPages()).isEqualTo(2);
+    }
 }
