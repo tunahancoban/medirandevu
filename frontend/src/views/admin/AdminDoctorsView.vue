@@ -184,12 +184,13 @@ onMounted(async () => {
       <p v-else-if="admin.doctorPage.content.length === 0" class="muted">Doktor bulunamadı.</p>
       <table v-else>
         <thead>
-          <tr><th>Doktor</th><th>Bölüm</th><th>Durum</th><th></th></tr>
+          <tr><th>Doktor</th><th>E-posta</th><th>Bölüm</th><th>Durum</th><th></th></tr>
         </thead>
         <tbody>
           <template v-for="d in admin.doctorPage.content" :key="d.id">
             <tr v-if="editingId !== d.id">
               <td>{{ doctorName(d) }}</td>
+              <td class="muted small">{{ admin.doctorEmails[d.userId] ?? '—' }}</td>
               <td>{{ d.departmentName }}</td>
               <td>
                 <span v-if="d.active" class="badge badge-booked">Aktif</span>
@@ -202,7 +203,7 @@ onMounted(async () => {
               </td>
             </tr>
             <tr v-else class="editing">
-              <td colspan="4">
+              <td colspan="5">
                 <form class="stack" novalidate @submit.prevent="saveEdit(d)">
                   <div class="fields-2">
                     <div class="field">

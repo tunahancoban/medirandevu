@@ -13,6 +13,8 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 
+import java.util.List;
+
 
 @Service
 @RequiredArgsConstructor
@@ -111,6 +113,15 @@ public class AuthServiceImpl implements AuthService {
 
     public UserResponse getCurrentUser(Long userId){
         return userRepository.findById(userId).map(this::toResponse).orElseThrow(()-> new UserNotFoundException(userId));
+    }
+
+    /**
+     * Users by id, for admin screens that show emails next to doctor or patient profiles.
+     * Unknown ids are left out; the order of the result is not guaranteed.
+     */
+    @Override
+    public List<UserResponse> getUsers(List<Long> ids) {
+        return userRepository.findAllById(ids).stream().map(this::toResponse).toList();
     }
 
     // Maps the entity to a DTO so the password hash never leaves the service layer.

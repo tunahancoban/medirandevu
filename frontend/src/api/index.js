@@ -64,6 +64,8 @@ export const adminApi = {
   createDoctorAccount: (email, password) =>
     request('/api/auth/doctors', { method: 'POST', body: { email, password } }),
   createDoctorProfile: (profile) => request('/api/doctors', { method: 'POST', body: profile }),
+  // Accounts (id, email, role) by auth user id; at most 100 ids per call
+  users: (userIds) => request('/api/auth/users', { query: { ids: userIds.join(',') } }),
 
   createDepartment: (department) => request('/api/departments', { method: 'POST', body: department }),
 

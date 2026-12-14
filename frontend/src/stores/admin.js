@@ -11,9 +11,27 @@ export const useAdminStore = defineStore('admin', () => {
   // The page shown on the Doctors tab. There is no "all doctors" list: names elsewhere come
   // from the catalog cache, and the appointment filter searches by name (DoctorPicker).
   const doctorPage = ref(emptyPage())
+  // auth user id -> email, for the doctors on the current page (doctor-service keeps no email)
+  const doctorEmails = ref({})
 
   async function searchDoctors({ q, page = 0 } = {}) {
     doctorPage.value = await adminApi.doctors({ q, page, size: doctorPage.value.size })
+    await loadDoctorEmails()
+  }
+
+  // A missing email must not hide the list: on failure the table just shows no emails.
+  async function loadDoctorEmails() {
+    const ids = [...new Set(doctorPage.value.content.map((d) => d.userId))]
+    if (ids.length === 0) {
+      doctorEmails.value = {}
+      return
+    }
+    try {
+      const users = await adminApi.users(ids)
+      doctorEmails.value = Object.fromEntries(users.map((u) => [u.id, u.email]))
+    } catch {
+      doctorEmails.value = {}
+    }
   }
 
   /** Doctor search for pickers: a few matches by name, inactive doctors included. */
@@ -95,13 +113,14 @@ export const useAdminStore = defineStore('admin', () => {
   }
 
   function reset() {
+    doctorEmails.value = {}
     doctorPage.value = emptyPage()
     appointments.value = []
     patientPage.value = emptyPage()
   }
 
   return {
-    doctorPage, searchDoctors, findDoctors, updateDoctor, createDoctor,
+    doctorPage, doctorEmails, searchDoctors, findDoctors, updateDoctor, createDoctor,
     createDepartment,
     appointments, searchAppointments, cancelAppointment,
     patientPage, searchPatients, updatePatient,

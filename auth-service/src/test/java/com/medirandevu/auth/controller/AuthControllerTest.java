@@ -64,12 +64,12 @@ class AuthControllerTest {
 
     @Test
     void register_returns201WithUser() throws Exception {
-        when(authService.register(new RegisterRequest("ali@example.com", "secret1")))
+        when(authService.register(new RegisterRequest("ali@example.com", "secret12")))
                 .thenReturn(new UserResponse(1L, "ali@example.com", "PATIENT"));
 
         mockMvc.perform(post("/api/auth/register")
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"email\":\"ali@example.com\",\"password\":\"secret1\"}"))
+                        .content("{\"email\":\"ali@example.com\",\"password\":\"secret12\"}"))
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.id").value(1))
                 .andExpect(jsonPath("$.email").value("ali@example.com"))
@@ -104,7 +104,7 @@ class AuthControllerTest {
 
         mockMvc.perform(post("/api/auth/register")
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"email\":\"ali@example.com\",\"password\":\"secret1\"}"))
+                        .content("{\"email\":\"ali@example.com\",\"password\":\"secret12\"}"))
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.title").value("Email already exists"))
                 .andExpect(jsonPath("$.detail").value(containsString("ali@example.com")));
@@ -116,7 +116,7 @@ class AuthControllerTest {
 
         mockMvc.perform(post("/api/auth/register")
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"email\":\"ali@example.com\",\"password\":\"secret1\"}"))
+                        .content("{\"email\":\"ali@example.com\",\"password\":\"secret12\"}"))
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.title").value("Conflict"));
     }
@@ -127,7 +127,7 @@ class AuthControllerTest {
 
         mockMvc.perform(post("/api/auth/register")
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"email\":\"ali@example.com\",\"password\":\"secret1\"}"))
+                        .content("{\"email\":\"ali@example.com\",\"password\":\"secret12\"}"))
                 .andExpect(status().isInternalServerError())
                 .andExpect(jsonPath("$.title").value("Internal error"))
                 .andExpect(content().string(org.hamcrest.Matchers.not(containsString("xyz"))));
@@ -138,14 +138,14 @@ class AuthControllerTest {
     @Test
     void login_returns200WithUserAndSetsCookie() throws Exception {
         UserResponse user = new UserResponse(1L, "ali@example.com", "PATIENT");
-        when(authService.login(new LoginRequest("ali@example.com", "secret1")))
+        when(authService.login(new LoginRequest("ali@example.com", "secret12")))
                 .thenReturn(new LoginResult("jwt", user));
         when(cookieService.createAccessCookie("jwt"))
                 .thenReturn(ResponseCookie.from("access_token", "jwt").httpOnly(true).path("/").build());
 
         mockMvc.perform(post("/api/auth/login")
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"email\":\"ali@example.com\",\"password\":\"secret1\"}"))
+                        .content("{\"email\":\"ali@example.com\",\"password\":\"secret12\"}"))
                 .andExpect(status().isOk())
                 .andExpect(header().string(HttpHeaders.SET_COOKIE, containsString("access_token=jwt")))
                 .andExpect(header().string(HttpHeaders.SET_COOKIE, containsString("HttpOnly")))
@@ -299,5 +299,37 @@ class AuthControllerTest {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"email\":\"veli@example.com\",\"currentPassword\":\"current1\"}"))
                 .andExpect(status().isConflict());
+    }
+
+    // ---------- users (admin lookup) ----------
+
+    @Test
+    void users_returnsEmailsForTheGivenIds() throws Exception {
+        when(authService.getUsers(List.of(3L, 7L))).thenReturn(List.of(
+                new UserResponse(3L, "dr3@example.com", "DOCTOR"),
+                new UserResponse(7L, "dr7@example.com", "DOCTOR")));
+
+        mockMvc.perform(get("/api/auth/users").param("ids", "3,7"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].email").value("dr3@example.com"))
+                .andExpect(jsonPath("$[1].id").value(7));
+    }
+
+    @Test
+    void users_returns400ForMoreThan100Ids() throws Exception {
+        String ids = String.join(",", java.util.stream.LongStream.rangeClosed(1, 101).mapToObj(Long::toString).toList());
+
+        mockMvc.perform(get("/api/auth/users").param("ids", ids))
+                .andExpect(status().isBadRequest());
+
+        verifyNoInteractions(authService);
+    }
+
+    @Test
+    void users_returns400WithoutIdsOrForNonNumericIds() throws Exception {
+        mockMvc.perform(get("/api/auth/users")).andExpect(status().isBadRequest());
+        mockMvc.perform(get("/api/auth/users").param("ids", "abc")).andExpect(status().isBadRequest());
+
+        verifyNoInteractions(authService);
     }
 }

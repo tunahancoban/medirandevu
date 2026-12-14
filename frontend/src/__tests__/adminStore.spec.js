@@ -13,6 +13,7 @@ vi.mock('@/api', () => ({
     cancelAppointment: vi.fn(),
     patients: vi.fn(),
     updatePatient: vi.fn(),
+    users: vi.fn().mockResolvedValue([]),
   },
   directoryApi: { patientByUser: vi.fn() },
   catalogApi: { departments: vi.fn().mockResolvedValue([]), doctors: vi.fn(), doctor: vi.fn().mockResolvedValue({ id: 1, firstName: 'Ayşe', lastName: 'Yılmaz', title: 'Uzm. Dr.' }) },
@@ -91,6 +92,41 @@ describe('admin store', () => {
 
     expect(adminApi.doctors).toHaveBeenCalledWith({ q: 'ayşe', page: 2, size: 20 })
     expect(admin.doctorPage.totalElements).toBe(41)
+  })
+
+  it('loads the emails of the doctors on the page in one call', async () => {
+    const OTHER = { ...DOCTOR, id: 2, userId: 9 }
+    adminApi.doctors.mockResolvedValue({ content: [DOCTOR, OTHER], page: 0, size: 20, totalElements: 2, totalPages: 1 })
+    adminApi.users.mockResolvedValue([
+      { id: 4, email: 'ayse@example.com', role: 'DOCTOR' },
+      { id: 9, email: 'ali@example.com', role: 'DOCTOR' },
+    ])
+    const admin = useAdminStore()
+
+    await admin.searchDoctors()
+
+    expect(adminApi.users).toHaveBeenCalledTimes(1)
+    expect(adminApi.users).toHaveBeenCalledWith([4, 9])
+    expect(admin.doctorEmails).toEqual({ 4: 'ayse@example.com', 9: 'ali@example.com' })
+  })
+
+  it('still shows the doctors when the emails cannot be loaded', async () => {
+    adminApi.doctors.mockResolvedValue({ content: [DOCTOR], page: 0, size: 20, totalElements: 1, totalPages: 1 })
+    adminApi.users.mockRejectedValueOnce(new ApiError(503))
+    const admin = useAdminStore()
+
+    await admin.searchDoctors()
+
+    expect(admin.doctorPage.content).toEqual([DOCTOR])
+    expect(admin.doctorEmails).toEqual({})
+  })
+
+  it('does not ask for emails when the page is empty', async () => {
+    adminApi.doctors.mockResolvedValue({ content: [], page: 0, size: 20, totalElements: 0, totalPages: 0 })
+
+    await useAdminStore().searchDoctors({ q: 'yok' })
+
+    expect(adminApi.users).not.toHaveBeenCalled()
   })
 
   it('finds a few doctors by name for the picker, inactive ones included', async () => {

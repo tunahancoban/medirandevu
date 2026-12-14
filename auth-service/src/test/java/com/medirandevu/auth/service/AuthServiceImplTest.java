@@ -259,4 +259,12 @@ class AuthServiceImplTest {
                     .isInstanceOf(UserNotFoundException.class);
         }
     }
+
+    @Test
+    void getUsersMapsFoundUsersWithoutPasswordHash() {
+        when(userRepository.findAllById(java.util.List.of(1L, 99L))).thenReturn(java.util.List.of(user(true)));
+
+        assertThat(authService.getUsers(java.util.List.of(1L, 99L)))
+                .containsExactly(new UserResponse(1L, "ali@example.com", "PATIENT"));
+    }
 }

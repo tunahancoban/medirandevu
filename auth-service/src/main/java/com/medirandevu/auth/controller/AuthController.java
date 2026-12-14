@@ -4,6 +4,8 @@ import com.medirandevu.auth.dto.*;
 import com.medirandevu.auth.service.classes.CookieService;
 import com.medirandevu.auth.service.interfaces.AuthService;
 import jakarta.validation.Valid;
+import jakarta.validation.constraints.NotEmpty;
+import jakarta.validation.constraints.Size;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
@@ -12,6 +14,8 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.*;
+
+import java.util.List;
 
 @RestController
 @RequestMapping("/api/auth")
@@ -28,6 +32,14 @@ public class AuthController {
             @Valid @RequestBody CreateDoctorAccountRequest request) {
         return ResponseEntity.status(HttpStatus.CREATED)
                 .body(authService.createDoctorAccount(request));
+    }
+
+    // Emails for admin lists, e.g. GET /api/auth/users?ids=3,7,12. Other services keep only the
+    // user id, so the admin panel asks here for the page it shows. Capped so one call stays small.
+    @GetMapping("/users")
+    @PreAuthorize("hasRole('ADMIN')")
+    public ResponseEntity<List<UserResponse>> getUsers(@RequestParam @NotEmpty @Size(max = 100) List<Long> ids) {
+        return ResponseEntity.ok(authService.getUsers(ids));
     }
 
     @PostMapping("/register")
