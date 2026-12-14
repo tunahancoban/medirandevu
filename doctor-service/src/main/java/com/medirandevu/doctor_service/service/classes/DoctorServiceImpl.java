@@ -6,6 +6,7 @@ import com.medirandevu.doctor_service.dto.PageResponse;
 import com.medirandevu.doctor_service.dto.UpdateDoctorRequest;
 import com.medirandevu.doctor_service.entity.Department;
 import com.medirandevu.doctor_service.entity.Doctor;
+import com.medirandevu.doctor_service.exception.DoctorProfileMissingException;
 import com.medirandevu.doctor_service.exception.DuplicateResourceException;
 import com.medirandevu.doctor_service.exception.ResourceNotFoundException;
 import com.medirandevu.doctor_service.repository.DepartmentRepository;
@@ -51,7 +52,7 @@ public class DoctorServiceImpl implements DoctorService {
     public DoctorResponse getByUserId(Long userId) {
         return doctorRepository.findWithDepartmentByUserId(userId)
                 .map(this::toResponse)
-                .orElseThrow(() -> new ResourceNotFoundException("Bu hesaba bağlı doktor profili yok"));    }
+                .orElseThrow(() -> new DoctorProfileMissingException());    }
 
     @Override
     @Transactional

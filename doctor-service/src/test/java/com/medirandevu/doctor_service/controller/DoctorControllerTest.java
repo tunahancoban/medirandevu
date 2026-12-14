@@ -6,6 +6,7 @@ import com.medirandevu.doctor_service.config.GlobalExceptionHandler;
 import com.medirandevu.doctor_service.dto.*;
 import com.medirandevu.doctor_service.exception.DuplicateResourceException;
 import com.medirandevu.doctor_service.exception.InvalidScheduleException;
+import com.medirandevu.doctor_service.exception.DoctorProfileMissingException;
 import com.medirandevu.doctor_service.exception.ResourceNotFoundException;
 import com.medirandevu.doctor_service.service.interfaces.DoctorService;
 import com.medirandevu.doctor_service.service.interfaces.ScheduleService;
@@ -444,7 +445,7 @@ class DoctorControllerTest {
     @Test
     void addMyTimeOff_withoutDoctorProfileIs404() throws Exception {
         when(timeOffService.addMyTimeOff(eq(7L), any()))
-                .thenThrow(new ResourceNotFoundException("Bu hesaba bağlı doktor profili yok"));
+                .thenThrow(new DoctorProfileMissingException());
 
         mockMvc.perform(post("/api/doctors/me/time-off")
                         .principal(DOCTOR_AUTH)

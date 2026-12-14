@@ -4,6 +4,7 @@ import com.medirandevu.doctor_service.dto.TimeOffRequest;
 import com.medirandevu.doctor_service.dto.TimeOffResponse;
 import com.medirandevu.doctor_service.entity.Doctor;
 import com.medirandevu.doctor_service.entity.TimeOff;
+import com.medirandevu.doctor_service.exception.DoctorProfileMissingException;
 import com.medirandevu.doctor_service.exception.InvalidTimeOffException;
 import com.medirandevu.doctor_service.exception.ResourceNotFoundException;
 import com.medirandevu.doctor_service.repository.DoctorRepository;
@@ -106,7 +107,7 @@ public class TimeOffServiceImpl implements TimeOffService {
 
     private Doctor findDoctor(Long userId) {
         return doctorRepository.findByUserId(userId)
-                .orElseThrow(() -> new ResourceNotFoundException("Bu hesaba bağlı doktor profili yok"));
+                .orElseThrow(() -> new DoctorProfileMissingException());
     }
 
     private TimeOffResponse toResponse(TimeOff timeOff) {

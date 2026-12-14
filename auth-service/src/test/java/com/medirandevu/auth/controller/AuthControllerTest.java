@@ -206,4 +206,20 @@ class AuthControllerTest {
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.title").value("User not found"));
     }
+
+    // ---------- framework errors (must not fall through to 500) ----------
+
+    @Test
+    void wrongHttpMethod_returns405() throws Exception {
+        mockMvc.perform(get("/api/auth/login"))
+                .andExpect(status().isMethodNotAllowed())
+                .andExpect(jsonPath("$.title").value("Method not allowed"));
+    }
+
+    @Test
+    void unknownPath_returns404() throws Exception {
+        mockMvc.perform(get("/api/auth/does-not-exist"))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.title").value("Not found"));
+    }
 }

@@ -3,6 +3,7 @@ package com.medirandevu.doctor_service.service.classes;
 import com.medirandevu.doctor_service.dto.*;
 import com.medirandevu.doctor_service.entity.Doctor;
 import com.medirandevu.doctor_service.entity.Schedule;
+import com.medirandevu.doctor_service.exception.DoctorProfileMissingException;
 import com.medirandevu.doctor_service.exception.InvalidScheduleException;
 import com.medirandevu.doctor_service.exception.ResourceNotFoundException;
 import com.medirandevu.doctor_service.repository.DoctorRepository;
@@ -39,7 +40,7 @@ public class ScheduleServiceImpl implements ScheduleService {
     @Transactional
     public List<ScheduleResponse> updateMySchedule(Long userId, WeeklyScheduleRequest request) {
         Doctor doctor = doctorRepository.findByUserId(userId)
-                .orElseThrow(() -> new ResourceNotFoundException("Bu hesaba bağlı doktor profili yok"));
+                .orElseThrow(() -> new DoctorProfileMissingException());
         // Inactive doctors cannot change their working hours
         if (!doctor.isActive()) {
             throw new ResourceNotFoundException("Doktor aktif değil: " + doctor.getId());
