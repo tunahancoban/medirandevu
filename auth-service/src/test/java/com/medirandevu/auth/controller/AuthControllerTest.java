@@ -4,8 +4,10 @@ import com.medirandevu.auth.config.GlobalExceptionHandler;
 import com.medirandevu.auth.dto.LoginRequest;
 import com.medirandevu.auth.dto.LoginResult;
 import com.medirandevu.auth.dto.RegisterRequest;
+import com.medirandevu.auth.dto.UpdateUserRequest;
 import com.medirandevu.auth.dto.UserResponse;
 import com.medirandevu.auth.exception.EmailAlreadyExistsException;
+import com.medirandevu.auth.exception.IncorrectPasswordException;
 import com.medirandevu.auth.exception.InvalidCredentialsException;
 import com.medirandevu.auth.exception.UserNotFoundException;
 import com.medirandevu.auth.service.classes.CookieService;
@@ -28,9 +30,11 @@ import java.util.List;
 
 import static org.hamcrest.Matchers.containsString;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.*;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
 /**
@@ -221,5 +225,79 @@ class AuthControllerTest {
         mockMvc.perform(get("/api/auth/does-not-exist"))
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.title").value("Not found"));
+    }
+
+    // ---------- update ----------
+
+    private static UsernamePasswordAuthenticationToken asUser(String id) {
+        return new UsernamePasswordAuthenticationToken(id, null, List.of());
+    }
+
+    @Test
+    void update_usesIdFromTokenAndRenewsCookie() throws Exception {
+        UpdateUserRequest body = new UpdateUserRequest("veli@example.com", null, "current1");
+        when(authService.updateCurrentUser(5L, body))
+                .thenReturn(new LoginResult("new-token", new UserResponse(5L, "veli@example.com", "PATIENT")));
+        when(cookieService.createAccessCookie("new-token"))
+                .thenReturn(ResponseCookie.from("access_token", "new-token").build());
+
+        mockMvc.perform(put("/api/auth/update")
+                        .principal(asUser("5"))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"email\":\"veli@example.com\",\"currentPassword\":\"current1\"}"))
+                .andExpect(status().isOk())
+                .andExpect(header().string(HttpHeaders.SET_COOKIE, containsString("new-token")))
+                .andExpect(jsonPath("$.id").value(5))
+                .andExpect(jsonPath("$.email").value("veli@example.com"))
+                .andExpect(jsonPath("$.token").doesNotExist());
+    }
+
+    @Test
+    void update_returns400WhenNothingToChange() throws Exception {
+        mockMvc.perform(put("/api/auth/update")
+                        .principal(asUser("5"))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"currentPassword\":\"current1\"}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.errors.anyChangeRequested").exists());
+
+        verifyNoInteractions(authService);
+    }
+
+    @Test
+    void update_returns400WhenCurrentPasswordMissingOrNewPasswordTooShort() throws Exception {
+        mockMvc.perform(put("/api/auth/update")
+                        .principal(asUser("5"))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"newPassword\":\"123\"}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.errors.currentPassword").exists())
+                .andExpect(jsonPath("$.errors.newPassword").exists());
+
+        verifyNoInteractions(authService);
+    }
+
+    @Test
+    void update_returns400NotUnauthorizedForWrongCurrentPassword() throws Exception {
+        when(authService.updateCurrentUser(eq(5L), any())).thenThrow(new IncorrectPasswordException());
+
+        mockMvc.perform(put("/api/auth/update")
+                        .principal(asUser("5"))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"newPassword\":\"newSecret1\",\"currentPassword\":\"wrong\"}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.title").value("Incorrect password"));
+    }
+
+    @Test
+    void update_returns409WhenEmailTaken() throws Exception {
+        when(authService.updateCurrentUser(eq(5L), any()))
+                .thenThrow(new EmailAlreadyExistsException("veli@example.com"));
+
+        mockMvc.perform(put("/api/auth/update")
+                        .principal(asUser("5"))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"email\":\"veli@example.com\",\"currentPassword\":\"current1\"}"))
+                .andExpect(status().isConflict());
     }
 }

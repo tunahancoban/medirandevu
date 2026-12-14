@@ -105,8 +105,7 @@ public class DoctorController {
     public ResponseEntity<DoctorResponse> createDoctor(@Valid @RequestBody CreateDoctorRequest request) {
         return ResponseEntity.status(HttpStatus.CREATED).body(doctorService.create(request));
     }
-
-
+    
     // "/me" endpoints act on the doctor profile of the logged-in user
     @GetMapping("/me")
     @PreAuthorize("hasRole('DOCTOR')")

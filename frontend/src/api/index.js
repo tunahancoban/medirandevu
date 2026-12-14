@@ -8,6 +8,9 @@ export const authApi = {
     request('/api/auth/login', { method: 'POST', body: { email, password }, expect401: true }),
   register: (email, password) => request('/api/auth/register', { method: 'POST', body: { email, password } }),
   logout: () => request('/api/auth/logout', { method: 'POST', expect401: true }),
+  // Own email and/or password; currentPassword is always required. Renews the session cookie.
+  updateAccount: ({ email, newPassword, currentPassword }) =>
+    request('/api/auth/update', { method: 'PUT', body: { email, newPassword, currentPassword } }),
 }
 
 export const catalogApi = {

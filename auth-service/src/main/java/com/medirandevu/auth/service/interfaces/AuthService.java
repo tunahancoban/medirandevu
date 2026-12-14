@@ -7,4 +7,5 @@ public interface AuthService {
     LoginResult login(LoginRequest request);
     UserResponse getCurrentUser(Long userId);
     UserResponse createDoctorAccount(CreateDoctorAccountRequest request);
+    LoginResult updateCurrentUser(Long userId, UpdateUserRequest request);
 }

@@ -45,8 +45,23 @@ public class AuthController {
         return ResponseEntity.ok()
                 .header(HttpHeaders.SET_COOKIE, cookie.toString())
                 .body(result.user());
-
     }
+
+    // The user id comes from the token (JwtAuthFilter puts the "sub" claim into the principal name),
+    // never from the request, so a user can only change their own account.
+    @PutMapping("/update")
+    public ResponseEntity<UserResponse> update(@Valid @RequestBody UpdateUserRequest request,
+                                               Authentication authentication) {
+        Long userId = Long.valueOf(authentication.getName());
+        LoginResult result = authService.updateCurrentUser(userId, request);
+
+        // A new token replaces the cookie, so the email claim in it matches the account again.
+        ResponseCookie cookie = cookieService.createAccessCookie(result.token());
+        return ResponseEntity.ok()
+                .header(HttpHeaders.SET_COOKIE, cookie.toString())
+                .body(result.user());
+    }
+
     // Stateless logout: tell the browser to drop the cookie. There is no server-side
     // revocation, so a copied token stays valid until it expires.
     @PostMapping("/logout")

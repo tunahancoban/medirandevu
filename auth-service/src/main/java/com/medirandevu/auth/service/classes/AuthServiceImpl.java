@@ -3,6 +3,7 @@ package com.medirandevu.auth.service.classes;
 import com.medirandevu.auth.dto.*;
 import com.medirandevu.auth.entity.User;
 import com.medirandevu.auth.exception.EmailAlreadyExistsException;
+import com.medirandevu.auth.exception.IncorrectPasswordException;
 import com.medirandevu.auth.exception.InvalidCredentialsException;
 import com.medirandevu.auth.exception.UserNotFoundException;
 import com.medirandevu.auth.repository.UserRepository;
@@ -72,6 +73,40 @@ public class AuthServiceImpl implements AuthService {
 
         return new LoginResult(jwtService.generateToken(user), toResponse(user));
 
+    }
+
+    /**
+     * Changes the caller's own email and/or password after checking the current password.
+     *
+     * <p>Returns a fresh token as well: the old one still carries the old email claim.
+     * Role and enabled flag are never touched here.
+     */
+    @Override
+    @Transactional
+    public LoginResult updateCurrentUser(Long userId, UpdateUserRequest request) {
+        User user = userRepository.findById(userId)
+                .orElseThrow(() -> new UserNotFoundException(userId));
+
+        if (!passwordEncoder.matches(request.currentPassword(), user.getPasswordHash())) {
+            throw new IncorrectPasswordException();
+        }
+
+        if (request.email() != null && !request.email().isBlank()) {
+            String email = request.email().trim().toLowerCase();
+            // Same check as registration; the UNIQUE constraint still catches a concurrent race.
+            if (!email.equals(user.getEmail()) && userRepository.existsByEmail(email)) {
+                throw new EmailAlreadyExistsException(email);
+            }
+            user.setEmail(email);
+        }
+
+        if (request.newPassword() != null && !request.newPassword().isBlank()) {
+            user.setPasswordHash(passwordEncoder.encode(request.newPassword()));
+        }
+
+        // saveAndFlush so a UNIQUE violation surfaces here (409) instead of at commit time.
+        User saved = userRepository.saveAndFlush(user);
+        return new LoginResult(jwtService.generateToken(saved), toResponse(saved));
     }
 
     public UserResponse getCurrentUser(Long userId){

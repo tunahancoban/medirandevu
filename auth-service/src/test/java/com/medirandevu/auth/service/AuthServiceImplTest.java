@@ -3,9 +3,11 @@ package com.medirandevu.auth.service;
 import com.medirandevu.auth.dto.LoginRequest;
 import com.medirandevu.auth.dto.LoginResult;
 import com.medirandevu.auth.dto.RegisterRequest;
+import com.medirandevu.auth.dto.UpdateUserRequest;
 import com.medirandevu.auth.dto.UserResponse;
 import com.medirandevu.auth.entity.User;
 import com.medirandevu.auth.exception.EmailAlreadyExistsException;
+import com.medirandevu.auth.exception.IncorrectPasswordException;
 import com.medirandevu.auth.exception.InvalidCredentialsException;
 import com.medirandevu.auth.exception.UserNotFoundException;
 import com.medirandevu.auth.repository.UserRepository;
@@ -153,6 +155,108 @@ class AuthServiceImplTest {
             assertThatThrownBy(() -> authService.getCurrentUser(99L))
                     .isInstanceOf(UserNotFoundException.class)
                     .hasMessageContaining("99");
+        }
+    }
+
+    @Nested
+    class UpdateCurrentUser {
+
+        private User existing;
+
+        private void givenUserWithCorrectPassword() {
+            existing = user(true);
+            when(userRepository.findById(1L)).thenReturn(Optional.of(existing));
+            when(passwordEncoder.matches("current1", "hashed")).thenReturn(true);
+        }
+
+        private void givenSaveReturnsEntityAndToken() {
+            when(userRepository.saveAndFlush(any(User.class))).thenAnswer(inv -> inv.getArgument(0));
+            when(jwtService.generateToken(any(User.class))).thenReturn("new-token");
+        }
+
+        @Test
+        void changesNormalizedEmailAndReturnsNewToken() {
+            givenUserWithCorrectPassword();
+            givenSaveReturnsEntityAndToken();
+            when(userRepository.existsByEmail("veli@example.com")).thenReturn(false);
+
+            LoginResult result = authService.updateCurrentUser(1L,
+                    new UpdateUserRequest(" Veli@Example.com ", null, "current1"));
+
+            assertThat(existing.getEmail()).isEqualTo("veli@example.com");
+            assertThat(existing.getPasswordHash()).isEqualTo("hashed");
+            assertThat(result.token()).isEqualTo("new-token");
+            assertThat(result.user().email()).isEqualTo("veli@example.com");
+        }
+
+        @Test
+        void changesPasswordHashOnly() {
+            givenUserWithCorrectPassword();
+            givenSaveReturnsEntityAndToken();
+            when(passwordEncoder.encode("newSecret1")).thenReturn("new-hash");
+
+            authService.updateCurrentUser(1L, new UpdateUserRequest(null, "newSecret1", "current1"));
+
+            assertThat(existing.getPasswordHash()).isEqualTo("new-hash");
+            assertThat(existing.getEmail()).isEqualTo("ali@example.com");
+            verify(userRepository, never()).existsByEmail(anyString());
+        }
+
+        @Test
+        void keepingTheSameEmailIsNotAConflict() {
+            givenUserWithCorrectPassword();
+            givenSaveReturnsEntityAndToken();
+
+            authService.updateCurrentUser(1L, new UpdateUserRequest("ALI@example.com", null, "current1"));
+
+            verify(userRepository, never()).existsByEmail(anyString());
+        }
+
+        @Test
+        void neverChangesRoleOrEnabled() {
+            givenUserWithCorrectPassword();
+            givenSaveReturnsEntityAndToken();
+            when(passwordEncoder.encode("newSecret1")).thenReturn("new-hash");
+
+            authService.updateCurrentUser(1L, new UpdateUserRequest(null, "newSecret1", "current1"));
+
+            assertThat(existing.getRole()).isEqualTo(User.Role.PATIENT);
+            assertThat(existing.isEnabled()).isTrue();
+        }
+
+        @Test
+        void rejectsWrongCurrentPasswordWithoutSaving() {
+            existing = user(true);
+            when(userRepository.findById(1L)).thenReturn(Optional.of(existing));
+            when(passwordEncoder.matches("wrong", "hashed")).thenReturn(false);
+
+            assertThatThrownBy(() -> authService.updateCurrentUser(1L,
+                    new UpdateUserRequest("veli@example.com", null, "wrong")))
+                    .isInstanceOf(IncorrectPasswordException.class);
+
+            assertThat(existing.getEmail()).isEqualTo("ali@example.com");
+            verify(userRepository, never()).saveAndFlush(any());
+        }
+
+        @Test
+        void rejectsEmailTakenByAnotherUser() {
+            givenUserWithCorrectPassword();
+            when(userRepository.existsByEmail("veli@example.com")).thenReturn(true);
+
+            assertThatThrownBy(() -> authService.updateCurrentUser(1L,
+                    new UpdateUserRequest("veli@example.com", null, "current1")))
+                    .isInstanceOf(EmailAlreadyExistsException.class);
+
+            verify(userRepository, never()).saveAndFlush(any());
+        }
+
+        @Test
+        void throwsWhenUserNoLongerExists() {
+            when(userRepository.findById(1L)).thenReturn(Optional.empty());
+
+            assertThatThrownBy(() -> authService.updateCurrentUser(1L,
+                    new UpdateUserRequest(null, "newSecret1", "current1")))
+                    .isInstanceOf(UserNotFoundException.class);
         }
     }
 }

@@ -57,6 +57,19 @@ export const useAuthStore = defineStore('auth', () => {
     }
   }
 
+  /**
+   * Changes the logged-in user's email and/or password. Only the fields that change are sent;
+   * the server answers with the updated user and a fresh session cookie.
+   */
+  async function updateAccount({ email, newPassword, currentPassword }) {
+    user.value = await authApi.updateAccount({
+      email: email || null,
+      newPassword: newPassword || null,
+      currentPassword,
+    })
+    return user.value
+  }
+
   /** Forget the user locally, e.g. after a 401 (the cookie has expired). */
   function clearSession() {
     user.value = null
@@ -72,5 +85,5 @@ export const useAuthStore = defineStore('auth', () => {
     usePatientDirectoryStore().reset()
   }
 
-  return { user, ready, isAuthenticated, role, hasRole, init, login, register, logout, clearSession }
+  return { user, ready, isAuthenticated, role, hasRole, init, login, register, logout, updateAccount, clearSession }
 })

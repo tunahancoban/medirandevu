@@ -19,6 +19,12 @@ const routes = [
   },
   { path: '/login', name: 'login', component: () => import('@/views/LoginView.vue'), meta: { guestOnly: true } },
   { path: '/register', name: 'register', component: () => import('@/views/RegisterView.vue'), meta: { guestOnly: true } },
+  {
+    path: '/account',
+    name: 'account',
+    component: () => import('@/views/AccountView.vue'),
+    meta: { roles: ['PATIENT', 'DOCTOR', 'ADMIN'] },
+  },
   { path: '/profile', name: 'profile', component: () => import('@/views/ProfileView.vue'), meta: { roles: ['PATIENT'] } },
   {
     path: '/appointments',

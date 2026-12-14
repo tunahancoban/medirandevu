@@ -1,6 +1,7 @@
 package com.medirandevu.auth.config;
 
 import com.medirandevu.auth.exception.EmailAlreadyExistsException;
+import com.medirandevu.auth.exception.IncorrectPasswordException;
 import com.medirandevu.auth.exception.InvalidCredentialsException;
 import com.medirandevu.auth.exception.UserNotFoundException;
 import jakarta.servlet.http.HttpServletRequest;
@@ -67,6 +68,15 @@ public class GlobalExceptionHandler {
     public ProblemDetail handleInvalidCredentials(InvalidCredentialsException ex, HttpServletRequest req) {
         logRequestError(Level.WARN, req, HttpStatus.UNAUTHORIZED, ex, "login failed");
         return problem(HttpStatus.UNAUTHORIZED, "Invalid credentials", ex.getMessage());
+    }
+
+    // 400 – account update sent a wrong current password. Not 401: the caller is logged in,
+    // and the frontend logs the user out on an unexpected 401.
+    // WARN: someone at an unattended session may be guessing the password.
+    @ExceptionHandler(IncorrectPasswordException.class)
+    public ProblemDetail handleIncorrectPassword(IncorrectPasswordException ex, HttpServletRequest req) {
+        logRequestError(Level.WARN, req, HttpStatus.BAD_REQUEST, ex, "wrong current password");
+        return problem(HttpStatus.BAD_REQUEST, "Incorrect password", ex.getMessage());
     }
 
     // 403 – authenticated but missing the required role (@PreAuthorize)

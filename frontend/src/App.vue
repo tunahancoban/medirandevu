@@ -42,6 +42,7 @@ async function logout() {
       <div class="session">
         <template v-if="auth.isAuthenticated">
           <span class="muted small">{{ auth.user.email }} · {{ ROLES[auth.role] ?? auth.role }}</span>
+          <RouterLink :to="{ name: 'account' }" class="btn btn-ghost">Hesap</RouterLink>
           <button type="button" class="btn btn-ghost" :disabled="loggingOut" @click="logout">Çıkış</button>
         </template>
         <template v-else-if="auth.ready">
