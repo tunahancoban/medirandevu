@@ -4,6 +4,7 @@ import com.medirandevu.doctor_service.dto.TimeOffRequest;
 import com.medirandevu.doctor_service.dto.TimeOffResponse;
 import com.medirandevu.doctor_service.entity.Doctor;
 import com.medirandevu.doctor_service.entity.TimeOff;
+import com.medirandevu.doctor_service.exception.DoctorInactiveException;
 import com.medirandevu.doctor_service.exception.InvalidTimeOffException;
 import com.medirandevu.doctor_service.exception.ResourceNotFoundException;
 import com.medirandevu.doctor_service.repository.DoctorRepository;
@@ -159,7 +160,7 @@ class TimeOffServiceImplTest {
                 .thenReturn(Optional.of(Doctor.builder().id(1L).userId(7L).active(false).build()));
 
         assertThatThrownBy(() -> service.addMyTimeOff(7L, new TimeOffRequest(TODAY.plusDays(1), null, null)))
-                .isInstanceOf(ResourceNotFoundException.class)
+                .isInstanceOf(DoctorInactiveException.class)
                 .hasMessageContaining("aktif değil");
         verifyNoInteractions(timeOffRepository);
     }

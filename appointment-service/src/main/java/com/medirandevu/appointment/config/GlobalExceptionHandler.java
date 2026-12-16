@@ -65,6 +65,13 @@ public class GlobalExceptionHandler {
         return problem(HttpStatus.CONFLICT, "Slot already booked", ex.getMessage());
     }
 
+    // 409 – the doctor exists but is deactivated (doctor-service's 409 passed on)
+    @ExceptionHandler(DoctorInactiveException.class)
+    public ProblemDetail handleDoctorInactive(DoctorInactiveException ex, HttpServletRequest req) {
+        logRequestError(Level.INFO, req, HttpStatus.CONFLICT, ex, ex.getMessage());
+        return problem(HttpStatus.CONFLICT, "Doctor inactive", ex.getMessage());
+    }
+
     @ExceptionHandler(AppointmentNotCancellableException.class)
     public ProblemDetail handleNotCancellable(AppointmentNotCancellableException ex, HttpServletRequest req) {
         logRequestError(Level.INFO, req, HttpStatus.CONFLICT, ex, ex.getMessage());

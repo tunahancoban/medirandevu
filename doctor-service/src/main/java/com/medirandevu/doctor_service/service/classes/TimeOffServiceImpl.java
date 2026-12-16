@@ -4,6 +4,7 @@ import com.medirandevu.doctor_service.dto.TimeOffRequest;
 import com.medirandevu.doctor_service.dto.TimeOffResponse;
 import com.medirandevu.doctor_service.entity.Doctor;
 import com.medirandevu.doctor_service.entity.TimeOff;
+import com.medirandevu.doctor_service.exception.DoctorInactiveException;
 import com.medirandevu.doctor_service.exception.DoctorProfileMissingException;
 import com.medirandevu.doctor_service.exception.InvalidTimeOffException;
 import com.medirandevu.doctor_service.exception.ResourceNotFoundException;
@@ -56,7 +57,7 @@ public class TimeOffServiceImpl implements TimeOffService {
         Doctor doctor = findDoctor(userId);
         // Same rule as the weekly schedule: an inactive doctor cannot change availability
         if (!doctor.isActive()) {
-            throw new ResourceNotFoundException("Doktor aktif değil: " + doctor.getId());
+            throw new DoctorInactiveException("Doktor aktif değil: " + doctor.getId());
         }
 
         LocalDate from = request.from();

@@ -27,6 +27,7 @@ import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 /**
@@ -102,12 +103,12 @@ class SecurityRulesTest {
                 .andExpect(status().isCreated());
     }
 
-    // ---------- POST /api/doctors/{id}: admin only ----------
+    // ---------- PUT /api/doctors/{id}: admin only ----------
 
     @Test
     void updateDoctorAsDoctorIs403() throws Exception {
         // A doctor must not be able to edit or deactivate another doctor's profile
-        mockMvc.perform(post("/api/doctors/2")
+        mockMvc.perform(put("/api/doctors/2")
                         .header("X-User-Id", "7")
                         .header("X-User-Role", "DOCTOR")
                         .contentType(MediaType.APPLICATION_JSON).content(UPDATE_DOCTOR_JSON))
@@ -117,18 +118,18 @@ class SecurityRulesTest {
 
     @Test
     void updateDoctorWithoutIdentityIs401() throws Exception {
-        mockMvc.perform(post("/api/doctors/2")
+        mockMvc.perform(put("/api/doctors/2")
                         .contentType(MediaType.APPLICATION_JSON).content(UPDATE_DOCTOR_JSON))
                 .andExpect(status().isUnauthorized());
     }
 
     @Test
     void updateDoctorAsAdminIsAllowed() throws Exception {
-        mockMvc.perform(post("/api/doctors/2")
+        mockMvc.perform(put("/api/doctors/2")
                         .header("X-User-Id", "1")
                         .header("X-User-Role", "ADMIN")
                         .contentType(MediaType.APPLICATION_JSON).content(UPDATE_DOCTOR_JSON))
-                .andExpect(status().isAccepted());
+                .andExpect(status().isOk());
         verify(doctorService).update(any(), any());
     }
 

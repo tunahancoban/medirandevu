@@ -119,7 +119,7 @@ public class DoctorServiceImpl implements DoctorService {
     }
 
     // Expects the department to be loaded already (see @EntityGraph queries)
-    public DoctorResponse toResponse(Doctor d) {
+    private DoctorResponse toResponse(Doctor d) {
         return new DoctorResponse(
                 d.getId(), d.getUserId(),
                 d.getFirstName(), d.getLastName(), d.getTitle(),
@@ -127,7 +127,7 @@ public class DoctorServiceImpl implements DoctorService {
                 d.isActive());
     }
 
-    public Department getDepartment(Long departmentId){
+    private Department getDepartment(Long departmentId){
         Department department = departmentRepository.findById(departmentId)
                 .filter(Department::isActive)
                 .orElseThrow(() -> new ResourceNotFoundException(

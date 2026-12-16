@@ -91,11 +91,11 @@ public class DoctorController {
 
     // Admin only: the service does not check ownership, so a DOCTOR here could edit or
     // deactivate any other doctor's profile.
-    @PostMapping("/{id}")
+    @PutMapping("/{id}")
     @PreAuthorize("hasRole('ADMIN')")
     public ResponseEntity<DoctorResponse> updateDoctor(@PathVariable Long id,
             @Valid @RequestBody UpdateDoctorRequest request) {
-        return ResponseEntity.status(HttpStatus.ACCEPTED).body(doctorService.update(id,request));
+        return ResponseEntity.ok(doctorService.update(id,request));
     }
 
 

@@ -3,6 +3,7 @@ package com.medirandevu.doctor_service.service.classes;
 import com.medirandevu.doctor_service.dto.*;
 import com.medirandevu.doctor_service.entity.Doctor;
 import com.medirandevu.doctor_service.entity.Schedule;
+import com.medirandevu.doctor_service.exception.DoctorInactiveException;
 import com.medirandevu.doctor_service.exception.DoctorProfileMissingException;
 import com.medirandevu.doctor_service.exception.InvalidScheduleException;
 import com.medirandevu.doctor_service.exception.ResourceNotFoundException;
@@ -43,7 +44,7 @@ public class ScheduleServiceImpl implements ScheduleService {
                 .orElseThrow(() -> new DoctorProfileMissingException());
         // Inactive doctors cannot change their working hours
         if (!doctor.isActive()) {
-            throw new ResourceNotFoundException("Doktor aktif değil: " + doctor.getId());
+            throw new DoctorInactiveException("Doktor aktif değil: " + doctor.getId());
         }
 
         validate(request.days());
@@ -191,7 +192,7 @@ public class ScheduleServiceImpl implements ScheduleService {
 
     private void ensureDoctorIsActive(Long doctorId){
         if (!doctorRepository.existsByIdAndActiveTrue(doctorId)) {
-            throw new ResourceNotFoundException("Doktor aktif değil: " + doctorId);
+            throw new DoctorInactiveException("Doktor aktif değil: " + doctorId);
         }
     }
 

@@ -9,7 +9,6 @@ import com.medirandevu.patient.exception.DuplicateResourceException;
 import com.medirandevu.patient.exception.ResourceNotFoundException;
 import com.medirandevu.patient.repository.PatientRepository;
 import lombok.RequiredArgsConstructor;
-import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
@@ -19,10 +18,12 @@ import java.util.Locale;
 
 @Service
 @RequiredArgsConstructor
-@Transactional
-@Slf4j
+// Reads by default; the three writing methods below open a read-write transaction themselves.
+// updateProfile/updateById rely on dirty checking: under readOnly their changes would not be flushed.
+@Transactional(readOnly = true)
 public class PatientServiceImpl implements PatientService{
     private final PatientRepository patientRepository;
+
     @Override
     @Transactional
     public PatientResponse createProfile(Long userId, CreatePatientProfileRequest request) {
@@ -46,11 +47,13 @@ public class PatientServiceImpl implements PatientService{
     }
 
     @Override
+    @Transactional
     public PatientResponse updateProfile(Long userId, UpdatePatientProfileRequest request) {
         return toResponse(apply(findByUserIdOrThrow(userId), request));
     }
 
     @Override
+    @Transactional
     public PatientResponse updateById(Long id, UpdatePatientProfileRequest request) {
         return toResponse(apply(findByIdOrThrow(id), request));
     }

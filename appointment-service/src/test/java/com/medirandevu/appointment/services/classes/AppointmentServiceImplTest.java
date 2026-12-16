@@ -311,12 +311,22 @@ class AppointmentServiceImplTest {
     }
 
     @Test
-    void getAvailability_unknownOrInactiveDoctorIsNotFound() {
+    void getAvailability_unknownDoctorIsNotFound() {
         when(doctorClient.getSlots(1L, MONDAY))
                 .thenThrow(HttpClientErrorException.create(HttpStatus.NOT_FOUND, "Not Found", null, null, null));
 
         assertThatThrownBy(() -> service.getAvailability(1L, MONDAY))
                 .isInstanceOf(ResourceNotFoundException.class);
+    }
+
+    @Test
+    void getAvailability_inactiveDoctorIsDoctorInactive() {
+        when(doctorClient.getSlots(1L, MONDAY))
+                .thenThrow(HttpClientErrorException.create(HttpStatus.CONFLICT, "Conflict", null, null, null));
+
+        assertThatThrownBy(() -> service.getAvailability(1L, MONDAY))
+                .isInstanceOf(DoctorInactiveException.class);
+        verifyNoInteractions(appointmentRepository);
     }
 
     // ---------- getDoctorAppointments ----------

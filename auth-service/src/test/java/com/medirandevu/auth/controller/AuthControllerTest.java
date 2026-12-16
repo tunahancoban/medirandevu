@@ -241,7 +241,7 @@ class AuthControllerTest {
         when(cookieService.createAccessCookie("new-token"))
                 .thenReturn(ResponseCookie.from("access_token", "new-token").build());
 
-        mockMvc.perform(put("/api/auth/update")
+        mockMvc.perform(put("/api/auth/me")
                         .principal(asUser("5"))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"email\":\"veli@example.com\",\"currentPassword\":\"current1\"}"))
@@ -254,7 +254,7 @@ class AuthControllerTest {
 
     @Test
     void update_returns400WhenNothingToChange() throws Exception {
-        mockMvc.perform(put("/api/auth/update")
+        mockMvc.perform(put("/api/auth/me")
                         .principal(asUser("5"))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"currentPassword\":\"current1\"}"))
@@ -266,7 +266,7 @@ class AuthControllerTest {
 
     @Test
     void update_returns400WhenCurrentPasswordMissingOrNewPasswordTooShort() throws Exception {
-        mockMvc.perform(put("/api/auth/update")
+        mockMvc.perform(put("/api/auth/me")
                         .principal(asUser("5"))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"newPassword\":\"123\"}"))
@@ -281,7 +281,7 @@ class AuthControllerTest {
     void update_returns400NotUnauthorizedForWrongCurrentPassword() throws Exception {
         when(authService.updateCurrentUser(eq(5L), any())).thenThrow(new IncorrectPasswordException());
 
-        mockMvc.perform(put("/api/auth/update")
+        mockMvc.perform(put("/api/auth/me")
                         .principal(asUser("5"))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"newPassword\":\"newSecret1\",\"currentPassword\":\"wrong\"}"))
@@ -294,7 +294,7 @@ class AuthControllerTest {
         when(authService.updateCurrentUser(eq(5L), any()))
                 .thenThrow(new EmailAlreadyExistsException("veli@example.com"));
 
-        mockMvc.perform(put("/api/auth/update")
+        mockMvc.perform(put("/api/auth/me")
                         .principal(asUser("5"))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"email\":\"veli@example.com\",\"currentPassword\":\"current1\"}"))

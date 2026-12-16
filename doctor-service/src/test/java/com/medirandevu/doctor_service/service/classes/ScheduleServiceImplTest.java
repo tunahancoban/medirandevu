@@ -7,6 +7,7 @@ import com.medirandevu.doctor_service.dto.SlotValidationResponse;
 import com.medirandevu.doctor_service.dto.WeeklyScheduleRequest;
 import com.medirandevu.doctor_service.entity.Doctor;
 import com.medirandevu.doctor_service.entity.Schedule;
+import com.medirandevu.doctor_service.exception.DoctorInactiveException;
 import com.medirandevu.doctor_service.exception.InvalidScheduleException;
 import com.medirandevu.doctor_service.exception.ResourceNotFoundException;
 import com.medirandevu.doctor_service.repository.DoctorRepository;
@@ -111,7 +112,7 @@ class ScheduleServiceImplTest {
 
         assertThatThrownBy(() -> scheduleService.updateMySchedule(7L, new WeeklyScheduleRequest(List.of(
                 new ScheduleRequest(MONDAY, LocalTime.of(9, 0), LocalTime.of(12, 0), 15, null, null)))))
-                .isInstanceOf(ResourceNotFoundException.class)
+                .isInstanceOf(DoctorInactiveException.class)
                 .hasMessageContaining("aktif değil");
         verifyNoInteractions(scheduleRepository);
     }
@@ -241,7 +242,7 @@ class ScheduleServiceImplTest {
         when(doctorRepository.existsByIdAndActiveTrue(1L)).thenReturn(false);
 
         assertThatThrownBy(() -> scheduleService.getSlots(1L, TODAY))
-                .isInstanceOf(ResourceNotFoundException.class);
+                .isInstanceOf(DoctorInactiveException.class);
     }
 
     @Test

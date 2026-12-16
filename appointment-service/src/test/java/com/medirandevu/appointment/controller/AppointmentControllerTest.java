@@ -237,6 +237,17 @@ class AppointmentControllerTest {
         verifyNoInteractions(appointmentService);
     }
 
+    @Test
+    void availability_inactiveDoctorIs409WithItsOwnTitle() throws Exception {
+        when(appointmentService.getAvailability(1L, LocalDate.of(2099, 1, 5)))
+                .thenThrow(new DoctorInactiveException());
+
+        mockMvc.perform(get("/api/appointments/availability").param("doctorId", "1").param("date", "2099-01-05"))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.title").value("Doctor inactive"))
+                .andExpect(jsonPath("$.detail").value("Doktor aktif değil, şu an randevu verilemiyor"));
+    }
+
     // ---------- GET /api/appointments (admin search) ----------
 
     @Test

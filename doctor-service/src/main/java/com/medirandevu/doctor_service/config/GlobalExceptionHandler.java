@@ -53,6 +53,13 @@ public class GlobalExceptionHandler {
         return problem(HttpStatus.CONFLICT, "Conflict", ex.getMessage());
     }
 
+    // 409 – the doctor exists but is deactivated; own title so clients can tell it from other conflicts
+    @ExceptionHandler(DoctorInactiveException.class)
+    public ProblemDetail handleDoctorInactive(DoctorInactiveException ex, HttpServletRequest req) {
+        logRequestError(Level.INFO, req, HttpStatus.CONFLICT, ex, "doctor inactive= " + ex.getMessage());
+        return problem(HttpStatus.CONFLICT, "Doctor inactive", ex.getMessage());
+    }
+
     // 422 – the userId is not an auth-service account with role DOCTOR
     @ExceptionHandler(InvalidDoctorAccountException.class)
     public ProblemDetail handleInvalidDoctorAccount(InvalidDoctorAccountException ex, HttpServletRequest req) {

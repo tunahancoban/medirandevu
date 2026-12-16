@@ -10,7 +10,7 @@ export const authApi = {
   logout: () => request('/api/auth/logout', { method: 'POST', expect401: true }),
   // Own email and/or password; currentPassword is always required. Renews the session cookie.
   updateAccount: ({ email, newPassword, currentPassword }) =>
-    request('/api/auth/update', { method: 'PUT', body: { email, newPassword, currentPassword } }),
+    request('/api/auth/me', { method: 'PUT', body: { email, newPassword, currentPassword } }),
 }
 
 export const catalogApi = {
@@ -60,7 +60,7 @@ export const adminApi = {
   // One page of every doctor, inactive ones included
   doctors: ({ q, page = 0, size = 20, sortBy = 'lastName', ascending = true } = {}) =>
     request('/api/doctors/all', { query: { q, page, size, sortBy, ascending } }),
-  updateDoctor: (doctorId, doctor) => request(`/api/doctors/${id(doctorId)}`, { method: 'POST', body: doctor }),
+  updateDoctor: (doctorId, doctor) => request(`/api/doctors/${id(doctorId)}`, { method: 'PUT', body: doctor }),
   createDoctorAccount: (email, password) =>
     request('/api/auth/doctors', { method: 'POST', body: { email, password } }),
   createDoctorProfile: (profile) => request('/api/doctors', { method: 'POST', body: profile }),

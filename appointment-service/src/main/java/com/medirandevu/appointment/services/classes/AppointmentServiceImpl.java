@@ -179,7 +179,7 @@ public class AppointmentServiceImpl implements AppointmentService {
 
     /**
      * Runs a doctor-service call and turns HTTP client errors into this service's exceptions:
-     * 404 → doctor not found, connection problems / timeouts / 5xx → 503.
+     * 404 → doctor not found, 409 → doctor inactive, connection problems / timeouts / 5xx → 503.
      * Other 4xx are left as they are: they mean a bug in this client, so they surface as 500.
      */
     private <T> T callDoctorService(Supplier<T> call) {
@@ -187,6 +187,9 @@ public class AppointmentServiceImpl implements AppointmentService {
             return call.get();
         } catch (HttpClientErrorException.NotFound e) {
             throw new ResourceNotFoundException("Doktor bulunamadı");
+        } catch (HttpClientErrorException.Conflict e) {
+            // Only getSlots answers 409 (inactive doctor); validateSlot reports it as valid=false instead
+            throw new DoctorInactiveException();
         } catch (ResourceAccessException | HttpServerErrorException e) {
             throw new DoctorServiceUnavailableException(e);
         }

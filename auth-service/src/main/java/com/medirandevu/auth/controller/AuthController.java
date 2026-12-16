@@ -61,7 +61,7 @@ public class AuthController {
 
     // The user id comes from the token (JwtAuthFilter puts the "sub" claim into the principal name),
     // never from the request, so a user can only change their own account.
-    @PutMapping("/update")
+    @PutMapping("/me")
     public ResponseEntity<UserResponse> update(@Valid @RequestBody UpdateUserRequest request,
                                                Authentication authentication) {
         Long userId = Long.valueOf(authentication.getName());
