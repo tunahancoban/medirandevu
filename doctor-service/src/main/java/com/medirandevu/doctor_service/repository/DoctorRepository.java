@@ -31,7 +31,7 @@ public interface DoctorRepository extends JpaRepository<Doctor, Long> {
     /**
      * One page of doctors for the lists. {@code departmentId} null = every department,
      * {@code term} "" = no name search, {@code activeOnly} false = inactive doctors too (admin).
-     * {@code term} must be prepared by DoctorServiceImpl (searchTerm): every Turkish i (I, İ, ı) is folded
+     * {@code term} must be prepared by SearchTerms.normalize (common): every Turkish i (I, İ, ı) is folded
      * to "i" on both sides, so "ışık", "IŞIK" and "Işık" all find "Işık".
      */
     @EntityGraph(attributePaths = "department")

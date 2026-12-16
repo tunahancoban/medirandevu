@@ -1,5 +1,6 @@
 package com.medirandevu.patient.controller;
 
+import com.medirandevu.common.web.PageRequests;
 import org.springframework.data.domain.Sort;
 import org.springframework.data.domain.PageRequest;
 import java.util.List;
@@ -10,9 +11,8 @@ import com.medirandevu.patient.dto.PageResponse;
 import com.medirandevu.patient.dto.PatientResponse;
 import com.medirandevu.patient.entity.BloodType;
 import com.medirandevu.patient.entity.Gender;
-import com.medirandevu.patient.exception.DuplicateResourceException;
-import com.medirandevu.patient.exception.ResourceNotFoundException;
-import com.medirandevu.patient.security.GatewayHeaderAuthFilter;
+import com.medirandevu.common.error.DuplicateResourceException;
+import com.medirandevu.common.error.ResourceNotFoundException;
 import com.medirandevu.patient.services.PatientService;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -36,7 +36,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  * with the service mocked.
  */
 @WebMvcTest(PatientController.class)
-@Import({SecurityConfig.class, GatewayHeaderAuthFilter.class, GlobalExceptionHandler.class})
+@Import({SecurityConfig.class, GlobalExceptionHandler.class})
 class PatientControllerTest {
 
     @Autowired MockMvc mockMvc;
@@ -263,7 +263,7 @@ class PatientControllerTest {
         mockMvc.perform(as(get("/api/patients").param("page", "-2").param("size", "100000"), 1, "ADMIN"))
                 .andExpect(status().isOk());
 
-        verify(patientService).search(null, PageRequest.of(0, PatientController.MAX_PAGE_SIZE, Sort.by("id")));
+        verify(patientService).search(null, PageRequest.of(0, PageRequests.MAX_PAGE_SIZE, Sort.by("id")));
     }
 
     @Test

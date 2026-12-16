@@ -1,5 +1,6 @@
 package com.medirandevu.auth.controller;
 
+import com.medirandevu.common.security.CurrentUser;
 import com.medirandevu.auth.dto.*;
 import com.medirandevu.auth.service.classes.CookieService;
 import com.medirandevu.auth.service.interfaces.AuthService;
@@ -64,7 +65,7 @@ public class AuthController {
     @PutMapping("/me")
     public ResponseEntity<UserResponse> update(@Valid @RequestBody UpdateUserRequest request,
                                                Authentication authentication) {
-        Long userId = Long.valueOf(authentication.getName());
+        Long userId = CurrentUser.id(authentication);
         LoginResult result = authService.updateCurrentUser(userId, request);
 
         // A new token replaces the cookie, so the email claim in it matches the account again.
@@ -87,8 +88,7 @@ public class AuthController {
 
     @GetMapping("/me")
     public ResponseEntity<UserResponse> me(Authentication authentication) {
-        // JwtAuthFilter sets the principal name to the token's "sub" claim, which is the user id.
-        Long userId = Long.valueOf(authentication.getName());
+        Long userId = CurrentUser.id(authentication);
         return ResponseEntity.ok(authService.getCurrentUser(userId));
     }
 

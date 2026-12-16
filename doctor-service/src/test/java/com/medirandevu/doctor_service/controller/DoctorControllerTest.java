@@ -1,16 +1,17 @@
 package com.medirandevu.doctor_service.controller;
 
+import com.medirandevu.common.web.PageRequests;
 import org.springframework.data.domain.Sort;
 import org.springframework.data.domain.PageRequest;
 import com.medirandevu.doctor_service.config.GlobalExceptionHandler;
 import com.medirandevu.doctor_service.dto.*;
 import com.medirandevu.doctor_service.exception.AuthServiceUnavailableException;
-import com.medirandevu.doctor_service.exception.DuplicateResourceException;
+import com.medirandevu.common.error.DuplicateResourceException;
 import com.medirandevu.doctor_service.exception.InvalidDoctorAccountException;
 import org.springframework.web.client.ResourceAccessException;
 import com.medirandevu.doctor_service.exception.InvalidScheduleException;
 import com.medirandevu.doctor_service.exception.DoctorProfileMissingException;
-import com.medirandevu.doctor_service.exception.ResourceNotFoundException;
+import com.medirandevu.common.error.ResourceNotFoundException;
 import com.medirandevu.doctor_service.service.interfaces.DoctorService;
 import com.medirandevu.doctor_service.service.interfaces.ScheduleService;
 import com.medirandevu.doctor_service.service.interfaces.TimeOffService;
@@ -111,7 +112,7 @@ class DoctorControllerTest {
         mockMvc.perform(get("/api/doctors").param("size", "100000").param("page", "-4"))
                 .andExpect(status().isOk());
 
-        verify(doctorService).getAll(null, null, PageRequest.of(0, DoctorController.MAX_PAGE_SIZE, Sort.by("id")));
+        verify(doctorService).getAll(null, null, PageRequest.of(0, PageRequests.MAX_PAGE_SIZE, Sort.by("id")));
     }
 
     @Test

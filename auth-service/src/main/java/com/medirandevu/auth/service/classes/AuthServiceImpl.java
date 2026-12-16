@@ -1,5 +1,6 @@
 package com.medirandevu.auth.service.classes;
 
+import com.medirandevu.common.security.Role;
 import com.medirandevu.auth.dto.*;
 import com.medirandevu.auth.entity.User;
 import com.medirandevu.auth.exception.EmailAlreadyExistsException;
@@ -27,17 +28,17 @@ public class AuthServiceImpl implements AuthService {
     @Override
     @Transactional
     public UserResponse register(RegisterRequest request) {
-        return createUser(request.email(), request.password(), User.Role.PATIENT);
+        return createUser(request.email(), request.password(), Role.PATIENT);
     }
 
     /** Doctor accounts are created by an admin only (enforced in AuthController via @PreAuthorize). */
     @Override
     @Transactional
     public UserResponse createDoctorAccount(CreateDoctorAccountRequest request) {
-        return createUser(request.email(), request.password(), User.Role.DOCTOR);
+        return createUser(request.email(), request.password(), Role.DOCTOR);
     }
 
-    private UserResponse createUser(String rawEmail, String rawPassword, User.Role role) {
+    private UserResponse createUser(String rawEmail, String rawPassword, Role role) {
         // Normalize so "Ali@Example.com " and "ali@example.com" are the same account.
         String email = rawEmail.trim().toLowerCase();
 

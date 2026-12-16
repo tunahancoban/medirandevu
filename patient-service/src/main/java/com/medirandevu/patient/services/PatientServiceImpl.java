@@ -1,12 +1,13 @@
 package com.medirandevu.patient.services;
 
+import com.medirandevu.common.web.SearchTerms;
 import com.medirandevu.patient.dto.CreatePatientProfileRequest;
 import com.medirandevu.patient.dto.PageResponse;
 import com.medirandevu.patient.dto.PatientResponse;
 import com.medirandevu.patient.dto.UpdatePatientProfileRequest;
 import com.medirandevu.patient.entity.Patient;
-import com.medirandevu.patient.exception.DuplicateResourceException;
-import com.medirandevu.patient.exception.ResourceNotFoundException;
+import com.medirandevu.common.error.DuplicateResourceException;
+import com.medirandevu.common.error.ResourceNotFoundException;
 import com.medirandevu.patient.repository.PatientRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
@@ -14,7 +15,6 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import java.util.Locale;
 
 @Service
 @RequiredArgsConstructor
@@ -23,7 +23,6 @@ import java.util.Locale;
 @Transactional(readOnly = true)
 public class PatientServiceImpl implements PatientService{
     private final PatientRepository patientRepository;
-
     @Override
     @Transactional
     public PatientResponse createProfile(Long userId, CreatePatientProfileRequest request) {
@@ -67,21 +66,11 @@ public class PatientServiceImpl implements PatientService{
 
     @Override
     public PageResponse<PatientResponse> search(String query, Pageable pageable) {
-        String term = query == null ? "" : foldTurkishI(query.trim()).toLowerCase(Locale.ROOT);
+        String term = SearchTerms.normalize(query);
         Page<Patient> result = term.isEmpty()
                 ? patientRepository.findAll(pageable)
-                : patientRepository.search(escapeLike(term), pageable);
+                : patientRepository.search(term, pageable);
         return PageResponse.of(result.map(this::toResponse));
-    }
-
-    // Same folding as the query in PatientRepository.search: every Turkish i becomes "i"
-    private static String foldTurkishI(String s) {
-        return s.replace('I', 'i').replace('İ', 'i').replace('ı', 'i');
-    }
-
-    // % and _ typed by the admin are searched literally, not used as wildcards
-    private static String escapeLike(String term) {
-        return term.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_");
     }
 
     private Patient apply(Patient patient, UpdatePatientProfileRequest request) {

@@ -1,4 +1,4 @@
-package com.medirandevu.doctor_service.security;
+package com.medirandevu.common.security;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;

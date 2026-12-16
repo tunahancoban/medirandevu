@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Aggregator only: lists the modules so one command builds them in the right order
+  (common first, because the services depend on it). The services keep their own
+  spring-boot-starter-parent; this pom is not their parent.
+
+  Examples, from this folder:
+    ./mvnw test                                 all modules
+    ./mvnw -pl doctor-service -am test          doctor-service and what it needs (common)
+    ./mvnw -pl common install -DskipTests       put common into ~/.m2 (used by scripts/start-all.sh)
+-->
+<project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+
+    <groupId>com.medirandevu</groupId>
+    <artifactId>medirandevu</artifactId>
+    <version>0.0.1-SNAPSHOT</version>
+    <packaging>pom</packaging>
+
+    <modules>
+        <module>common</module>
+        <module>auth-service</module>
+        <module>patient-service</module>
+        <module>doctor-service</module>
+        <module>appointment-service</module>
+        <module>api-gateway</module>
+    </modules>
+</project>

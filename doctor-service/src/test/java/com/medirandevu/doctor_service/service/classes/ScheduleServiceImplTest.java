@@ -9,7 +9,7 @@ import com.medirandevu.doctor_service.entity.Doctor;
 import com.medirandevu.doctor_service.entity.Schedule;
 import com.medirandevu.doctor_service.exception.DoctorInactiveException;
 import com.medirandevu.doctor_service.exception.InvalidScheduleException;
-import com.medirandevu.doctor_service.exception.ResourceNotFoundException;
+import com.medirandevu.common.error.ResourceNotFoundException;
 import com.medirandevu.doctor_service.repository.DoctorRepository;
 import com.medirandevu.doctor_service.repository.ScheduleRepository;
 import com.medirandevu.doctor_service.repository.TimeOffRepository;

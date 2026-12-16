@@ -1,5 +1,6 @@
 package com.medirandevu.appointment.controller;
 
+import com.medirandevu.common.error.ResourceNotFoundException;
 import com.medirandevu.appointment.entity.CancelledBy;
 import com.medirandevu.appointment.dto.AppointmentSearch;
 import com.medirandevu.appointment.config.GlobalExceptionHandler;
@@ -9,17 +10,18 @@ import com.medirandevu.appointment.dto.AvailableSlotResponse;
 import com.medirandevu.appointment.dto.CreateAppointmentRequest;
 import com.medirandevu.appointment.entity.AppointmentStatus;
 import com.medirandevu.appointment.exception.*;
-import com.medirandevu.appointment.security.GatewayHeaderAuthFilter;
 import com.medirandevu.appointment.services.interfaces.AppointmentService;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
 import org.springframework.context.annotation.Import;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.MediaType;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 
+import java.sql.SQLException;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.List;
@@ -35,7 +37,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  * with the service mocked.
  */
 @WebMvcTest(AppointmentController.class)
-@Import({SecurityConfig.class, GatewayHeaderAuthFilter.class, GlobalExceptionHandler.class})
+@Import({SecurityConfig.class, GlobalExceptionHandler.class})
 class AppointmentControllerTest {
 
     @Autowired MockMvc mockMvc;
@@ -111,6 +113,29 @@ class AppointmentControllerTest {
                 .thenThrow(new DoctorServiceUnavailableException(new RuntimeException("timeout")));
 
         mockMvc.perform(as(postBooking(), 10, "PATIENT")).andExpect(status().isServiceUnavailable());
+    }
+
+    // GlobalExceptionHandler overrides the shared DataIntegrity handler of BaseExceptionHandler
+    // without repeating @ExceptionHandler: these two prove Spring still routes to the override.
+    @Test
+    void book_overlapConstraintReachingTheHandlerIsSlotAlreadyBooked() throws Exception {
+        when(appointmentService.book(eq(10L), any())).thenThrow(new DataIntegrityViolationException("insert",
+                new SQLException("conflicting key value violates exclusion constraint \"ex_doctor_no_overlap\"")));
+
+        mockMvc.perform(as(postBooking(), 10, "PATIENT"))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.title").value("Slot already booked"));
+    }
+
+    @Test
+    void book_otherConstraintKeepsTheSharedConflictAnswer() throws Exception {
+        when(appointmentService.book(eq(10L), any())).thenThrow(new DataIntegrityViolationException("insert",
+                new SQLException("violates check constraint \"chk_appointment_time\"")));
+
+        mockMvc.perform(as(postBooking(), 10, "PATIENT"))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.title").value("Conflict"))
+                .andExpect(jsonPath("$.detail").value("Kayıt mevcut verilerle çakışıyor"));
     }
 
     // ---------- GET /api/appointments/me ----------

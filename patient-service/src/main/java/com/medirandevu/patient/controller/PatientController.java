@@ -1,18 +1,16 @@
 package com.medirandevu.patient.controller;
 
+import com.medirandevu.common.security.CurrentUser;
+import com.medirandevu.common.web.PageRequests;
 import com.medirandevu.patient.dto.CreatePatientProfileRequest;
 import com.medirandevu.patient.dto.PageResponse;
 import com.medirandevu.patient.dto.PatientResponse;
 import com.medirandevu.patient.dto.UpdatePatientProfileRequest;
-import com.medirandevu.patient.exception.InvalidPageRequestException;
 import com.medirandevu.patient.entity.Patient;
 import com.medirandevu.patient.services.PatientService;
 import io.swagger.v3.oas.annotations.Operation;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
-import org.springframework.data.domain.PageRequest;
-import org.springframework.data.domain.Pageable;
-import org.springframework.data.domain.Sort;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -33,7 +31,7 @@ public class PatientController {
     @PostMapping("/me")
     @PreAuthorize("hasRole('PATIENT')")
     public ResponseEntity<PatientResponse> createProfile(Authentication authentication ,@Valid @RequestBody CreatePatientProfileRequest request){
-        return ResponseEntity.status(HttpStatus.CREATED).body(patientService.createProfile(currentUserId(authentication), request));
+        return ResponseEntity.status(HttpStatus.CREATED).body(patientService.createProfile(CurrentUser.id(authentication), request));
     }
 
     @Operation(summary = "Hasta profilini görebilirsin.",
@@ -41,7 +39,7 @@ public class PatientController {
     @GetMapping("/me")
     @PreAuthorize("hasRole('PATIENT')")
     public ResponseEntity<PatientResponse> getProfile(Authentication authentication){
-        return ResponseEntity.ok(patientService.getProfile(currentUserId(authentication)));
+        return ResponseEntity.ok(patientService.getProfile(CurrentUser.id(authentication)));
     }
 
 
@@ -50,7 +48,7 @@ public class PatientController {
     @PutMapping("/me")
     @PreAuthorize("hasRole('PATIENT')")
     public ResponseEntity<PatientResponse> updateProfile(Authentication authentication ,@Valid @RequestBody UpdatePatientProfileRequest request){
-        return ResponseEntity.ok(patientService.updateProfile(currentUserId(authentication), request));
+        return ResponseEntity.ok(patientService.updateProfile(CurrentUser.id(authentication), request));
     }
 
 
@@ -79,7 +77,7 @@ public class PatientController {
                                                         @RequestParam(defaultValue = "id") String sortBy,
                                                         @RequestParam(defaultValue = "true") boolean ascending){
 
-        return ResponseEntity.ok(patientService.search(q, pageable(page, size, sortBy, ascending)));
+        return ResponseEntity.ok(patientService.search(q, PageRequests.of(page, size, sortBy, ascending, SORTABLE)));
     }
 
     @PutMapping("/{id:\\d+}")
@@ -89,31 +87,10 @@ public class PatientController {
         return ResponseEntity.ok(patientService.updateById(id, request));
     }
 
-    // One page never holds more than this, whatever the client asks for
-    static final int MAX_PAGE_SIZE = 50;
-
     // ?sortBy= values the patient list accepts (fields of Patient); anything else is 400 instead of a 500 from Spring Data
     private static final Map<String, String> SORTABLE = Map.of(
             "id", "id",
             "firstName", "firstName",
             "lastName", "lastName",
             "birthDate", "birthDate");
-
-
-    private static Pageable pageable(int page, int size, String sortBy, boolean ascending) {
-        String property = SORTABLE.get(sortBy);
-        if (property == null) {
-            throw new InvalidPageRequestException("Geçersiz sıralama alanı: " + sortBy);
-        }
-        Sort.Direction direction = ascending ? Sort.Direction.ASC : Sort.Direction.DESC;
-        Sort sort = Sort.by(direction, property);
-        if (!property.equals("id")) {
-            sort = sort.and(Sort.by(direction, "id"));
-        }
-        return PageRequest.of(Math.max(page, 0), Math.clamp(size, 1, MAX_PAGE_SIZE), sort);
-    }
-
-    private Long currentUserId(Authentication authentication) {
-        return Long.valueOf(authentication.getName());
-    }
 }

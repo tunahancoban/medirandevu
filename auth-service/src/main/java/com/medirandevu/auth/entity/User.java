@@ -1,5 +1,6 @@
 package com.medirandevu.auth.entity;
 
+import com.medirandevu.common.security.Role;
 import jakarta.persistence.*;
 import lombok.*;
 
@@ -10,8 +11,6 @@ import java.time.LocalDateTime;
 @Table(name = "users")
 @Getter @Setter @NoArgsConstructor @AllArgsConstructor @Builder
 public class User {
-    public enum Role { PATIENT, DOCTOR, ADMIN }
-
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;

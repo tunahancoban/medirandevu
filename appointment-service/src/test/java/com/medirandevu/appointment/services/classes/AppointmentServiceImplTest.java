@@ -1,5 +1,6 @@
 package com.medirandevu.appointment.services.classes;
 
+import com.medirandevu.common.error.ResourceNotFoundException;
 import com.medirandevu.appointment.entity.CancelledBy;
 import com.medirandevu.appointment.dto.AppointmentSearch;
 import com.medirandevu.appointment.client.DoctorClient;

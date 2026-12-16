@@ -1,5 +1,9 @@
 package com.medirandevu.doctor_service.service.classes;
 
+import com.medirandevu.common.security.Role;
+import com.medirandevu.common.error.DuplicateResourceException;
+import com.medirandevu.common.error.ResourceNotFoundException;
+import com.medirandevu.common.web.SearchTerms;
 import com.medirandevu.doctor_service.client.AuthClient;
 import com.medirandevu.doctor_service.client.AuthUser;
 import com.medirandevu.doctor_service.dto.CreateDoctorRequest;
@@ -20,7 +24,6 @@ import org.springframework.web.client.HttpClientErrorException;
 import org.springframework.web.client.HttpServerErrorException;
 import org.springframework.web.client.ResourceAccessException;
 
-import java.util.Locale;
 
 @Service
 @RequiredArgsConstructor
@@ -33,14 +36,14 @@ public class DoctorServiceImpl implements DoctorService {
     @Override
     public PageResponse<DoctorResponse> getAll(Long departmentId, String query, Pageable pageable) {
         return PageResponse.of(doctorRepository
-                .search(departmentId, searchTerm(query), true, pageable)
+                .search(departmentId, SearchTerms.normalize(query), true, pageable)
                 .map(this::toResponse));
     }
 
     @Override
     public PageResponse<DoctorResponse> getAllForAdmin(String query, Pageable pageable) {
         return PageResponse.of(doctorRepository
-                .search(null, searchTerm(query), false, pageable)
+                .search(null, SearchTerms.normalize(query), false, pageable)
                 .map(this::toResponse));
     }
 
@@ -88,7 +91,7 @@ public class DoctorServiceImpl implements DoctorService {
         } catch (ResourceAccessException | HttpServerErrorException e) {
             throw new AuthServiceUnavailableException(e);
         }
-        if (!"DOCTOR".equals(user.role())) {
+        if (user.role() != Role.DOCTOR) {
             throw new InvalidDoctorAccountException("Bu kullanıcı doktor hesabı değil");
         }
     }
@@ -106,16 +109,6 @@ public class DoctorServiceImpl implements DoctorService {
         doctor.setActive(request.active());
 
         return toResponse(doctor);
-    }
-
-    // The search text as DoctorRepository.search expects it: every Turkish i folded to "i" (the query
-    // does the same to the names), lower-case, LIKE wildcards escaped; "" means no search
-    private static String searchTerm(String query) {
-        if (query == null || query.isBlank()) {
-            return "";
-        }
-        String folded = query.trim().replace('I', 'i').replace('İ', 'i').replace('ı', 'i').toLowerCase(Locale.ROOT);
-        return folded.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_");
     }
 
     // Expects the department to be loaded already (see @EntityGraph queries)

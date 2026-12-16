@@ -1,5 +1,6 @@
 package com.medirandevu.auth.service;
 
+import com.medirandevu.common.security.Role;
 import com.medirandevu.auth.dto.LoginRequest;
 import com.medirandevu.auth.dto.LoginResult;
 import com.medirandevu.auth.dto.RegisterRequest;
@@ -44,7 +45,7 @@ class AuthServiceImplTest {
                 .id(1L)
                 .email("ali@example.com")
                 .passwordHash("hashed")
-                .role(User.Role.PATIENT)
+                .role(Role.PATIENT)
                 .enabled(enabled)
                 .build();
     }
@@ -69,7 +70,7 @@ class AuthServiceImplTest {
             User saved = captor.getValue();
             assertThat(saved.getEmail()).isEqualTo("ali@example.com");
             assertThat(saved.getPasswordHash()).isEqualTo("hashed");
-            assertThat(saved.getRole()).isEqualTo(User.Role.PATIENT);
+            assertThat(saved.getRole()).isEqualTo(Role.PATIENT);
             assertThat(saved.isEnabled()).isTrue();
 
             assertThat(response).isEqualTo(new UserResponse(1L, "ali@example.com", "PATIENT"));
@@ -220,7 +221,7 @@ class AuthServiceImplTest {
 
             authService.updateCurrentUser(1L, new UpdateUserRequest(null, "newSecret1", "current1"));
 
-            assertThat(existing.getRole()).isEqualTo(User.Role.PATIENT);
+            assertThat(existing.getRole()).isEqualTo(Role.PATIENT);
             assertThat(existing.isEnabled()).isTrue();
         }
 

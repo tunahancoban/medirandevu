@@ -1,5 +1,6 @@
 package com.medirandevu.auth.service;
 
+import com.medirandevu.common.security.Role;
 import com.medirandevu.auth.entity.User;
 import com.medirandevu.auth.security.JwtProperties;
 import com.medirandevu.auth.service.classes.JwtService;
@@ -30,7 +31,7 @@ class JwtServiceTest {
                 .id(42L)
                 .email("hasta@example.com")
                 .passwordHash("hash")
-                .role(User.Role.DOCTOR)
+                .role(Role.DOCTOR)
                 .build();
     }
 

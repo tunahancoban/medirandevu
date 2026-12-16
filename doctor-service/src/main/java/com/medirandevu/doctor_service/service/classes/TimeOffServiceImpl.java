@@ -7,7 +7,6 @@ import com.medirandevu.doctor_service.entity.TimeOff;
 import com.medirandevu.doctor_service.exception.DoctorInactiveException;
 import com.medirandevu.doctor_service.exception.DoctorProfileMissingException;
 import com.medirandevu.doctor_service.exception.InvalidTimeOffException;
-import com.medirandevu.doctor_service.exception.ResourceNotFoundException;
 import com.medirandevu.doctor_service.repository.DoctorRepository;
 import com.medirandevu.doctor_service.repository.TimeOffRepository;
 import com.medirandevu.doctor_service.service.interfaces.TimeOffService;

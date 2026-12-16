@@ -1,5 +1,6 @@
 package com.medirandevu.appointment.services.classes;
 
+import com.medirandevu.common.error.ResourceNotFoundException;
 import com.medirandevu.appointment.client.DoctorClient;
 import com.medirandevu.appointment.client.SlotValidationResponse;
 import com.medirandevu.appointment.dto.AppointmentResponse;

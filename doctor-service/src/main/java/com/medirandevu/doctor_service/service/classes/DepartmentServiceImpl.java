@@ -3,7 +3,7 @@ package com.medirandevu.doctor_service.service.classes;
 import com.medirandevu.doctor_service.dto.CreateDepartmentRequest;
 import com.medirandevu.doctor_service.dto.DepartmentResponse;
 import com.medirandevu.doctor_service.entity.Department;
-import com.medirandevu.doctor_service.exception.DuplicateResourceException;
+import com.medirandevu.common.error.DuplicateResourceException;
 import com.medirandevu.doctor_service.repository.DepartmentRepository;
 import com.medirandevu.doctor_service.service.interfaces.DepartmentService;
 

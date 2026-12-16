@@ -1,5 +1,6 @@
 package com.medirandevu.auth.config;
 
+import com.medirandevu.common.security.Role;
 import com.medirandevu.auth.entity.User;
 import com.medirandevu.auth.repository.UserRepository;
 import jakarta.transaction.Transactional;
@@ -30,7 +31,7 @@ public class AdminInitializer implements ApplicationRunner {
     @Override
     @Transactional
     public void run(ApplicationArguments args) {
-        if (userRepository.existsByRole(User.Role.ADMIN)) {
+        if (userRepository.existsByRole(Role.ADMIN)) {
             log.info("Admin account is exist");
             return;
         }
@@ -38,7 +39,7 @@ public class AdminInitializer implements ApplicationRunner {
         User admin = User.builder()
                 .email(adminProperties.email().toLowerCase())
                 .passwordHash(passwordEncoder.encode(adminProperties.password()))
-                .role(User.Role.ADMIN)
+                .role(Role.ADMIN)
                 .build();
 
         userRepository.save(admin);

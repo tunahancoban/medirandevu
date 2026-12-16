@@ -3,7 +3,7 @@ package com.medirandevu.doctor_service.controller;
 import com.medirandevu.doctor_service.config.GlobalExceptionHandler;
 import com.medirandevu.doctor_service.dto.CreateDepartmentRequest;
 import com.medirandevu.doctor_service.dto.DepartmentResponse;
-import com.medirandevu.doctor_service.exception.DuplicateResourceException;
+import com.medirandevu.common.error.DuplicateResourceException;
 import com.medirandevu.doctor_service.service.interfaces.DepartmentService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;

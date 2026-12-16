@@ -83,6 +83,18 @@ start() {
   echo "  … $name başlatıldı (pid $(cat "$LOG_DIR/$name.pid"), log: logs/$name.log)"
 }
 
+# ---------- common ----------
+# Services run from their own folder (./mvnw spring-boot:run), where Maven looks for
+# medirandevu-common in ~/.m2; install the current version there first.
+needs_common=false
+for name in "${SELECTED[@]}"; do if [[ $name != frontend ]]; then needs_common=true; fi; done
+if $needs_common; then
+  echo "▶ common"
+  (cd "$ROOT" && ./mvnw -q -pl common install -DskipTests) \
+    || { echo "  ✗ common derlenemedi" >&2; exit 1; }
+  echo "  ✓ ~/.m2'ye kuruldu"
+fi
+
 echo "▶ Servisler"
 STARTED=()
 SKIPPED=()

@@ -117,6 +117,12 @@
 			<version>3.0.3</version>
 		</dependency>
 
+		<!-- Shared infrastructure code (see /common) -->
+		<dependency>
+			<groupId>com.medirandevu</groupId>
+			<artifactId>medirandevu-common</artifactId>
+			<version>0.0.1-SNAPSHOT</version>
+		</dependency>
 	</dependencies>
 
 	<build>

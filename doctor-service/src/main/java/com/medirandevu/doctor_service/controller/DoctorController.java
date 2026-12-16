@@ -1,5 +1,7 @@
 package com.medirandevu.doctor_service.controller;
 
+import com.medirandevu.common.security.CurrentUser;
+import com.medirandevu.common.web.PageRequests;
 import com.medirandevu.doctor_service.dto.*;
 import com.medirandevu.doctor_service.service.interfaces.DoctorService;
 import com.medirandevu.doctor_service.service.interfaces.ScheduleService;
@@ -8,10 +10,6 @@ import io.swagger.v3.oas.annotations.Operation;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.format.annotation.DateTimeFormat;
-import com.medirandevu.doctor_service.exception.InvalidPageRequestException;
-import org.springframework.data.domain.PageRequest;
-import org.springframework.data.domain.Pageable;
-import org.springframework.data.domain.Sort;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.HttpStatusCode;
 import org.springframework.http.ResponseEntity;
@@ -44,7 +42,7 @@ public class DoctorController {
                                                                    @RequestParam(defaultValue = "id") String sortBy,
                                                                    @RequestParam(defaultValue = "true") boolean ascending) {
         return ResponseEntity.ok(doctorService.getAll(departmentId, q,
-                pageable(page, size, sortBy, ascending)));
+                PageRequests.of(page, size, sortBy, ascending, SORTABLE)));
     }
 
     // Admin: every doctor, inactive ones included (the public list above shows active ones only)
@@ -57,7 +55,7 @@ public class DoctorController {
                                                                       @RequestParam(defaultValue = "id") String sortBy,
                                                                       @RequestParam(defaultValue = "true") boolean ascending) {
         return ResponseEntity.ok(doctorService.getAllForAdmin(q,
-                pageable(page, size, sortBy, ascending)));
+                PageRequests.of(page, size, sortBy, ascending, SORTABLE)));
     }
 
     @Operation(summary = "Idsine göre doktoru listeler")
@@ -110,7 +108,7 @@ public class DoctorController {
     @GetMapping("/me")
     @PreAuthorize("hasRole('DOCTOR')")
     public ResponseEntity<DoctorResponse> getMe(Authentication authentication) {
-        return ResponseEntity.ok(doctorService.getByUserId(currentUserId(authentication)));
+        return ResponseEntity.ok(doctorService.getByUserId(CurrentUser.id(authentication)));
     }
 
     @PutMapping("/me/schedule")
@@ -119,19 +117,19 @@ public class DoctorController {
             Authentication authentication,
             @Valid @RequestBody WeeklyScheduleRequest request) {
         return ResponseEntity.ok(
-                scheduleService.updateMySchedule(currentUserId(authentication), request));
+                scheduleService.updateMySchedule(CurrentUser.id(authentication), request));
     }
 
     @GetMapping("/me/time-off")
     @PreAuthorize("hasRole('DOCTOR')")
     public ResponseEntity<List<TimeOffResponse>> getMyTimeOff(Authentication authentication){
-        return ResponseEntity.ok(timeOffService.getMyTimeOff(currentUserId(authentication)));
+        return ResponseEntity.ok(timeOffService.getMyTimeOff(CurrentUser.id(authentication)));
     }
 
     @PostMapping("/me/time-off")
     @PreAuthorize("hasRole('DOCTOR')")
     public ResponseEntity<List<TimeOffResponse>> createTimeOffDay(Authentication authentication, @RequestBody @Valid TimeOffRequest request){
-        return ResponseEntity.status(HttpStatus.CREATED).body(timeOffService.addMyTimeOff(currentUserId(authentication), request));
+        return ResponseEntity.status(HttpStatus.CREATED).body(timeOffService.addMyTimeOff(CurrentUser.id(authentication), request));
     }
 
     // Opens one closed day again, e.g. DELETE /api/doctors/me/time-off/2026-12-24
@@ -140,12 +138,9 @@ public class DoctorController {
     public ResponseEntity<Void> delMyTimeOff(
             Authentication authentication,
             @PathVariable @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate date) {
-        timeOffService.removeMyTimeOff(currentUserId(authentication), date);
+        timeOffService.removeMyTimeOff(CurrentUser.id(authentication), date);
         return ResponseEntity.noContent().build();
     }
-
-    // One page never holds more than this, whatever the client asks for
-    static final int MAX_PAGE_SIZE = 50;
 
     // ?sortBy= values the doctor lists accept; anything else is 400 instead of a 500 from Spring Data
     private static final Map<String, String> SORTABLE = Map.of(
@@ -154,24 +149,4 @@ public class DoctorController {
             "lastName", "lastName",
             "title", "title",
             "department", "department.name");
-
-    // Shared by both doctor lists: page >= 0, size 1..MAX_PAGE_SIZE, and ties ordered by id so
-    // paging never shows a doctor twice or skips one
-    private static Pageable pageable(int page, int size, String sortBy, boolean ascending) {
-        String property = SORTABLE.get(sortBy);
-        if (property == null) {
-            throw new InvalidPageRequestException("Geçersiz sıralama alanı: " + sortBy);
-        }
-        Sort.Direction direction = ascending ? Sort.Direction.ASC : Sort.Direction.DESC;
-        Sort sort = Sort.by(direction, property);
-        if (!property.equals("id")) {
-            sort = sort.and(Sort.by(direction, "id"));
-        }
-        return PageRequest.of(Math.max(page, 0), Math.clamp(size, 1, MAX_PAGE_SIZE), sort);
-    }
-
-    // The JWT subject (authentication name) holds the auth-service user id
-    private Long currentUserId(Authentication authentication) {
-        return Long.valueOf(authentication.getName());
-    }
 }

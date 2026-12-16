@@ -34,7 +34,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  * Checks URL rules and @PreAuthorize role checks with the gateway's identity headers.
  */
 @WebMvcTest(controllers = {DoctorController.class, DepartmentController.class})
-@Import({SecurityConfig.class, GatewayHeaderAuthFilter.class, GlobalExceptionHandler.class})
+@Import({SecurityConfig.class, GlobalExceptionHandler.class})
 class SecurityRulesTest {
 
     @Autowired MockMvc mockMvc;

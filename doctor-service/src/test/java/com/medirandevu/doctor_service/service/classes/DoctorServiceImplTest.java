@@ -1,5 +1,6 @@
 package com.medirandevu.doctor_service.service.classes;
 
+import com.medirandevu.common.security.Role;
 import com.medirandevu.doctor_service.client.AuthClient;
 import com.medirandevu.doctor_service.client.AuthUser;
 import com.medirandevu.doctor_service.exception.AuthServiceUnavailableException;
@@ -18,8 +19,8 @@ import com.medirandevu.doctor_service.dto.CreateDoctorRequest;
 import com.medirandevu.doctor_service.dto.DoctorResponse;
 import com.medirandevu.doctor_service.entity.Department;
 import com.medirandevu.doctor_service.entity.Doctor;
-import com.medirandevu.doctor_service.exception.DuplicateResourceException;
-import com.medirandevu.doctor_service.exception.ResourceNotFoundException;
+import com.medirandevu.common.error.DuplicateResourceException;
+import com.medirandevu.common.error.ResourceNotFoundException;
 import com.medirandevu.doctor_service.repository.DepartmentRepository;
 import com.medirandevu.doctor_service.repository.DoctorRepository;
 import org.junit.jupiter.api.Test;
@@ -146,7 +147,7 @@ class DoctorServiceImplTest {
 
     // ---------- create ----------
 
-    private static final AuthUser DOCTOR_ACCOUNT = new AuthUser(7L, "doc@example.com", "DOCTOR");
+    private static final AuthUser DOCTOR_ACCOUNT = new AuthUser(7L, "doc@example.com", Role.DOCTOR);
 
     @Test
     void create_trimsFieldsAndSavesDoctor() {
@@ -231,7 +232,7 @@ class DoctorServiceImplTest {
 
     @Test
     void create_throwsInvalidAccountWhenUserIsNotADoctor() {
-        when(authClient.getUser(7L)).thenReturn(new AuthUser(7L, "hasta@example.com", "PATIENT"));
+        when(authClient.getUser(7L)).thenReturn(new AuthUser(7L, "hasta@example.com", Role.PATIENT));
 
         assertThatThrownBy(() -> doctorService.create(
                 new CreateDoctorRequest(7L, 3L, "Ayşe", "Yılmaz", "Uzm. Dr.")))

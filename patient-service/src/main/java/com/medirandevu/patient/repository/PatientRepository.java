@@ -17,7 +17,7 @@ public interface PatientRepository extends JpaRepository<Patient, Long> {
 
     // Admin search: "ayşe yıl" matches "Ayşe Yılmaz"; the phone matches on digits.
     // Every Turkish i (I, İ, ı, i) is folded to "i" before lower(), so "ışık", "IŞIK" and "Işık" all match.
-    // term must already be folded the same way and have its LIKE wildcards escaped (see PatientServiceImpl).
+    // term must already be folded the same way and have its LIKE wildcards escaped (see SearchTerms.normalize in common).
     @Query("""
             select p from Patient p
             where lower(function('translate', concat(p.firstName, ' ', p.lastName), 'Iİı', 'iii'))
