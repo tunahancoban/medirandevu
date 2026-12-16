@@ -50,6 +50,7 @@ public class SecurityConfig {
                                 "/api/departments", "/api/departments/**",
                                 // Free slots can be browsed before logging in
                                 "/api/appointments/availability").permitAll()
+                        .requestMatchers("/internal/**").denyAll()
                         .anyRequest().authenticated())
                 .exceptionHandling(ex -> ex
                         .authenticationEntryPoint(new HttpStatusEntryPoint(HttpStatus.UNAUTHORIZED)))

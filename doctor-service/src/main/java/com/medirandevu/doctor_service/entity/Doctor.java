@@ -9,7 +9,7 @@ import lombok.*;
 public class Doctor {
 
     @Id @GeneratedValue(strategy = GenerationType.IDENTITY)
-    private long id;
+    private Long id;
 
     // Account id from auth-service; one doctor profile per user
     @Column(name = "user_id", nullable = false, unique = true)

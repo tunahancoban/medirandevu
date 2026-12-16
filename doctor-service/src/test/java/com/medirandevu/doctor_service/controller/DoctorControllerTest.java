@@ -4,7 +4,10 @@ import org.springframework.data.domain.Sort;
 import org.springframework.data.domain.PageRequest;
 import com.medirandevu.doctor_service.config.GlobalExceptionHandler;
 import com.medirandevu.doctor_service.dto.*;
+import com.medirandevu.doctor_service.exception.AuthServiceUnavailableException;
 import com.medirandevu.doctor_service.exception.DuplicateResourceException;
+import com.medirandevu.doctor_service.exception.InvalidDoctorAccountException;
+import org.springframework.web.client.ResourceAccessException;
 import com.medirandevu.doctor_service.exception.InvalidScheduleException;
 import com.medirandevu.doctor_service.exception.DoctorProfileMissingException;
 import com.medirandevu.doctor_service.exception.ResourceNotFoundException;
@@ -291,6 +294,38 @@ class DoctorControllerTest {
                                  "lastName":"Yılmaz","title":"Uzm. Dr."}
                                 """))
                 .andExpect(status().isConflict());
+    }
+
+    @Test
+    void createDoctor_returns422WhenUserIsNotADoctorAccount() throws Exception {
+        when(doctorService.create(any()))
+                .thenThrow(new InvalidDoctorAccountException("Bu kullanıcı doktor hesabı değil"));
+
+        mockMvc.perform(post("/api/doctors")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"userId":7,"departmentId":3,"firstName":"Ayşe",
+                                 "lastName":"Yılmaz","title":"Uzm. Dr."}
+                                """))
+                .andExpect(status().isUnprocessableContent())
+                .andExpect(jsonPath("$.title").value("Invalid doctor account"))
+                .andExpect(jsonPath("$.detail").value("Bu kullanıcı doktor hesabı değil"));
+    }
+
+    @Test
+    void createDoctor_returns503WithoutInternalDetailsWhenAuthServiceIsDown() throws Exception {
+        when(doctorService.create(any())).thenThrow(new AuthServiceUnavailableException(
+                new ResourceAccessException("I/O error on GET request for http://localhost:8081/internal/users/7")));
+
+        mockMvc.perform(post("/api/doctors")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"userId":7,"departmentId":3,"firstName":"Ayşe",
+                                 "lastName":"Yılmaz","title":"Uzm. Dr."}
+                                """))
+                .andExpect(status().isServiceUnavailable())
+                .andExpect(jsonPath("$.title").value("Service unavailable"))
+                .andExpect(jsonPath("$.detail").value("Kimlik servisine şu an ulaşılamıyor, lütfen tekrar deneyin"));
     }
 
     // ---------- /me ----------

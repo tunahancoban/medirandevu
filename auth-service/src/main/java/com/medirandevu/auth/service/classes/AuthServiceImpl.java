@@ -8,16 +8,17 @@ import com.medirandevu.auth.exception.InvalidCredentialsException;
 import com.medirandevu.auth.exception.UserNotFoundException;
 import com.medirandevu.auth.repository.UserRepository;
 import com.medirandevu.auth.service.interfaces.AuthService;
-import jakarta.transaction.Transactional;
 import lombok.RequiredArgsConstructor;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
 
 
 @Service
 @RequiredArgsConstructor
+@Transactional
 public class AuthServiceImpl implements AuthService {
     private final UserRepository userRepository;
     private final PasswordEncoder passwordEncoder;

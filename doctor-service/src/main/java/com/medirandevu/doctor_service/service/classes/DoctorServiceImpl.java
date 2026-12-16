@@ -1,14 +1,14 @@
 package com.medirandevu.doctor_service.service.classes;
 
+import com.medirandevu.doctor_service.client.AuthClient;
+import com.medirandevu.doctor_service.client.AuthUser;
 import com.medirandevu.doctor_service.dto.CreateDoctorRequest;
 import com.medirandevu.doctor_service.dto.DoctorResponse;
 import com.medirandevu.doctor_service.dto.PageResponse;
 import com.medirandevu.doctor_service.dto.UpdateDoctorRequest;
 import com.medirandevu.doctor_service.entity.Department;
 import com.medirandevu.doctor_service.entity.Doctor;
-import com.medirandevu.doctor_service.exception.DoctorProfileMissingException;
-import com.medirandevu.doctor_service.exception.DuplicateResourceException;
-import com.medirandevu.doctor_service.exception.ResourceNotFoundException;
+import com.medirandevu.doctor_service.exception.*;
 import com.medirandevu.doctor_service.repository.DepartmentRepository;
 import com.medirandevu.doctor_service.repository.DoctorRepository;
 import com.medirandevu.doctor_service.service.interfaces.DoctorService;
@@ -16,6 +16,9 @@ import org.springframework.transaction.annotation.Transactional;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
+import org.springframework.web.client.HttpClientErrorException;
+import org.springframework.web.client.HttpServerErrorException;
+import org.springframework.web.client.ResourceAccessException;
 
 import java.util.Locale;
 
@@ -25,6 +28,7 @@ import java.util.Locale;
 public class DoctorServiceImpl implements DoctorService {
     private final DoctorRepository doctorRepository;
     private final DepartmentRepository departmentRepository;
+    private final AuthClient authClient;
 
     @Override
     public PageResponse<DoctorResponse> getAll(Long departmentId, String query, Pageable pageable) {
@@ -53,9 +57,12 @@ public class DoctorServiceImpl implements DoctorService {
                 .map(this::toResponse)
                 .orElseThrow(() -> new DoctorProfileMissingException());    }
 
+    // Must stay: without it the class-level readOnly transaction applies and Postgres rejects the INSERT.
+    // The auth-service call runs inside the transaction; acceptable for a rare admin-only action.
     @Override
     @Transactional
     public DoctorResponse create(CreateDoctorRequest request) {
+        ensureDoctorAccount(request.userId());
         if (doctorRepository.existsByUserId(request.userId())) {
             throw new DuplicateResourceException("Bu kullanıcıya ait doktor profili zaten var");
         }
@@ -69,6 +76,21 @@ public class DoctorServiceImpl implements DoctorService {
                 .title(request.title().trim())
                 .build());
         return toResponse(saved);
+    }
+
+    // doctor-service cannot see auth_db, so it asks auth-service whether the user exists and is a doctor
+    private void ensureDoctorAccount(Long userId) {
+        AuthUser user;
+        try {
+            user = authClient.getUser(userId);
+        } catch (HttpClientErrorException.NotFound e) {
+            throw new InvalidDoctorAccountException("Kullanıcı bulunamadı: " + userId);
+        } catch (ResourceAccessException | HttpServerErrorException e) {
+            throw new AuthServiceUnavailableException(e);
+        }
+        if (!"DOCTOR".equals(user.role())) {
+            throw new InvalidDoctorAccountException("Bu kullanıcı doktor hesabı değil");
+        }
     }
 
     @Override

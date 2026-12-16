@@ -1,5 +1,13 @@
 package com.medirandevu.doctor_service.service.classes;
 
+import com.medirandevu.doctor_service.client.AuthClient;
+import com.medirandevu.doctor_service.client.AuthUser;
+import com.medirandevu.doctor_service.exception.AuthServiceUnavailableException;
+import com.medirandevu.doctor_service.exception.InvalidDoctorAccountException;
+import org.springframework.http.HttpStatus;
+import org.springframework.web.client.HttpClientErrorException;
+import org.springframework.web.client.HttpServerErrorException;
+import org.springframework.web.client.ResourceAccessException;
 import org.springframework.data.domain.Sort;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.PageRequest;
@@ -37,6 +45,7 @@ class DoctorServiceImplTest {
 
     @Mock DoctorRepository doctorRepository;
     @Mock DepartmentRepository departmentRepository;
+    @Mock AuthClient authClient;
     @InjectMocks DoctorServiceImpl doctorService;
 
     private final Department cardiology = Department.builder().id(3L).name("Kardiyoloji").build();
@@ -137,8 +146,11 @@ class DoctorServiceImplTest {
 
     // ---------- create ----------
 
+    private static final AuthUser DOCTOR_ACCOUNT = new AuthUser(7L, "doc@example.com", "DOCTOR");
+
     @Test
     void create_trimsFieldsAndSavesDoctor() {
+        when(authClient.getUser(7L)).thenReturn(DOCTOR_ACCOUNT);
         when(doctorRepository.existsByUserId(7L)).thenReturn(false);
         when(departmentRepository.findById(3L)).thenReturn(Optional.of(cardiology));
         when(doctorRepository.save(any(Doctor.class))).thenAnswer(inv -> {
@@ -165,6 +177,7 @@ class DoctorServiceImplTest {
 
     @Test
     void create_throwsDuplicateWhenUserAlreadyHasProfile() {
+        when(authClient.getUser(7L)).thenReturn(DOCTOR_ACCOUNT);
         when(doctorRepository.existsByUserId(7L)).thenReturn(true);
 
         assertThatThrownBy(() -> doctorService.create(
@@ -177,6 +190,7 @@ class DoctorServiceImplTest {
 
     @Test
     void create_throwsNotFoundWhenDepartmentMissing() {
+        when(authClient.getUser(7L)).thenReturn(DOCTOR_ACCOUNT);
         when(doctorRepository.existsByUserId(7L)).thenReturn(false);
         when(departmentRepository.findById(3L)).thenReturn(Optional.empty());
 
@@ -190,6 +204,7 @@ class DoctorServiceImplTest {
 
     @Test
     void create_throwsNotFoundWhenDepartmentInactive() {
+        when(authClient.getUser(7L)).thenReturn(DOCTOR_ACCOUNT);
         cardiology.setActive(false);
         when(doctorRepository.existsByUserId(7L)).thenReturn(false);
         when(departmentRepository.findById(3L)).thenReturn(Optional.of(cardiology));
@@ -197,6 +212,57 @@ class DoctorServiceImplTest {
         assertThatThrownBy(() -> doctorService.create(
                 new CreateDoctorRequest(7L, 3L, "Ayşe", "Yılmaz", "Uzm. Dr.")))
                 .isInstanceOf(ResourceNotFoundException.class);
+
+        verify(doctorRepository, never()).save(any());
+    }
+
+    @Test
+    void create_throwsInvalidAccountWhenUserDoesNotExist() {
+        when(authClient.getUser(7L)).thenThrow(HttpClientErrorException.create(
+                HttpStatus.NOT_FOUND, "Not Found", null, null, null));
+
+        assertThatThrownBy(() -> doctorService.create(
+                new CreateDoctorRequest(7L, 3L, "Ayşe", "Yılmaz", "Uzm. Dr.")))
+                .isInstanceOf(InvalidDoctorAccountException.class)
+                .hasMessageContaining("7");
+
+        verifyNoInteractions(doctorRepository, departmentRepository);
+    }
+
+    @Test
+    void create_throwsInvalidAccountWhenUserIsNotADoctor() {
+        when(authClient.getUser(7L)).thenReturn(new AuthUser(7L, "hasta@example.com", "PATIENT"));
+
+        assertThatThrownBy(() -> doctorService.create(
+                new CreateDoctorRequest(7L, 3L, "Ayşe", "Yılmaz", "Uzm. Dr.")))
+                .isInstanceOf(InvalidDoctorAccountException.class)
+                .hasMessage("Bu kullanıcı doktor hesabı değil");
+
+        verifyNoInteractions(doctorRepository, departmentRepository);
+    }
+
+    @Test
+    void create_throwsUnavailableWhenAuthServiceIsDown() {
+        ResourceAccessException down = new ResourceAccessException("Connection refused");
+        when(authClient.getUser(7L)).thenThrow(down);
+
+        assertThatThrownBy(() -> doctorService.create(
+                new CreateDoctorRequest(7L, 3L, "Ayşe", "Yılmaz", "Uzm. Dr.")))
+                .isInstanceOf(AuthServiceUnavailableException.class)
+                .hasCause(down)
+                .hasMessageNotContaining("Connection refused");   // internal detail stays in the log
+
+        verifyNoInteractions(doctorRepository, departmentRepository);
+    }
+
+    @Test
+    void create_throwsUnavailableWhenAuthServiceFails() {
+        when(authClient.getUser(7L)).thenThrow(HttpServerErrorException.create(
+                HttpStatus.INTERNAL_SERVER_ERROR, "Internal Server Error", null, null, null));
+
+        assertThatThrownBy(() -> doctorService.create(
+                new CreateDoctorRequest(7L, 3L, "Ayşe", "Yılmaz", "Uzm. Dr.")))
+                .isInstanceOf(AuthServiceUnavailableException.class);
 
         verify(doctorRepository, never()).save(any());
     }

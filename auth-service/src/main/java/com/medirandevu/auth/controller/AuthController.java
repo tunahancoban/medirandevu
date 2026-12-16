@@ -21,7 +21,7 @@ import java.util.List;
 @RequestMapping("/api/auth")
 @RequiredArgsConstructor
 public class AuthController {
-    public final AuthService authService;
+    private final AuthService authService;
     private final CookieService cookieService;
 
     // Only reachable with a token whose role is ADMIN (ROLE_ADMIN authority set by JwtAuthFilter);
@@ -93,3 +93,4 @@ public class AuthController {
     }
 
 }
+

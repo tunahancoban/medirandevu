@@ -1,11 +1,6 @@
 package com.medirandevu.doctor_service.config;
 
-import com.medirandevu.doctor_service.exception.DoctorProfileMissingException;
-import com.medirandevu.doctor_service.exception.DuplicateResourceException;
-import com.medirandevu.doctor_service.exception.InvalidPageRequestException;
-import com.medirandevu.doctor_service.exception.InvalidScheduleException;
-import com.medirandevu.doctor_service.exception.InvalidTimeOffException;
-import com.medirandevu.doctor_service.exception.ResourceNotFoundException;
+import com.medirandevu.doctor_service.exception.*;
 import jakarta.servlet.http.HttpServletRequest;
 import lombok.extern.slf4j.Slf4j;
 import org.hibernate.exception.ConstraintViolationException;
@@ -56,6 +51,20 @@ public class GlobalExceptionHandler {
     public ProblemDetail handleDuplicate(DuplicateResourceException ex, HttpServletRequest req) {
         logRequestError(Level.INFO, req, HttpStatus.CONFLICT, ex, "conflict= "+ ex.getMessage());
         return problem(HttpStatus.CONFLICT, "Conflict", ex.getMessage());
+    }
+
+    // 422 – the userId is not an auth-service account with role DOCTOR
+    @ExceptionHandler(InvalidDoctorAccountException.class)
+    public ProblemDetail handleInvalidDoctorAccount(InvalidDoctorAccountException ex, HttpServletRequest req) {
+        logRequestError(Level.INFO, req, HttpStatus.UNPROCESSABLE_CONTENT, ex, "invalid doctor account= " + ex.getMessage());
+        return problem(HttpStatus.UNPROCESSABLE_CONTENT, "Invalid doctor account", ex.getMessage());
+    }
+
+    // 503 – auth-service down or failing; the cause (with the URL) goes only to the log
+    @ExceptionHandler(AuthServiceUnavailableException.class)
+    public ProblemDetail handleAuthServiceUnavailable(AuthServiceUnavailableException ex, HttpServletRequest req) {
+        logRequestError(Level.ERROR, req, HttpStatus.SERVICE_UNAVAILABLE, ex, "auth-service unavailable, cause=" + ex.getCause());
+        return problem(HttpStatus.SERVICE_UNAVAILABLE, "Service unavailable", ex.getMessage());
     }
 
     @ExceptionHandler(InvalidPageRequestException.class)
