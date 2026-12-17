@@ -35,6 +35,22 @@ public class AuthController {
                 .body(authService.createDoctorAccount(request));
     }
 
+    // Doctor accounts still waiting for doctor-service to confirm their profile (admin panel)
+    @GetMapping("/doctors/pending")
+    @PreAuthorize("hasRole('ADMIN')")
+    public ResponseEntity<List<PendingDoctorResponse>> getPendingDoctors() {
+        return ResponseEntity.ok(authService.getPendingDoctors());
+    }
+
+    // Sends the account's profile data to doctor-service again; the result arrives through Kafka,
+    // so the answer is 202 Accepted, not the outcome
+    @PostMapping("/doctors/{id}/profile-retry")
+    @PreAuthorize("hasRole('ADMIN')")
+    public ResponseEntity<Void> retryDoctorProfile(@PathVariable Long id) {
+        authService.retryDoctorProfile(id);
+        return ResponseEntity.accepted().build();
+    }
+
     // Emails for admin lists, e.g. GET /api/auth/users?ids=3,7,12. Other services keep only the
     // user id, so the admin panel asks here for the page it shows. Capped so one call stays small.
     @GetMapping("/users")

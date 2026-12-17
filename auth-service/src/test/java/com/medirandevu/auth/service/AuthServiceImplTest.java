@@ -15,6 +15,7 @@ import com.medirandevu.auth.dto.UserResponse;
 import com.medirandevu.auth.entity.User;
 import com.medirandevu.auth.exception.AccountPendingException;
 import com.medirandevu.auth.exception.EmailAlreadyExistsException;
+import com.medirandevu.auth.exception.ProfileRetryNotPossibleException;
 import com.medirandevu.auth.exception.IncorrectPasswordException;
 import com.medirandevu.auth.exception.InvalidCredentialsException;
 import com.medirandevu.auth.exception.UserNotFoundException;
@@ -136,6 +137,8 @@ class AuthServiceImplTest {
             OutboxEvent outboxEvent = eventCaptor.getValue();
             assertThat(outboxEvent.getEventType()).isEqualTo(OutboxEventType.DOCTOR_ACCOUNT_CREATED);
             assertThat(outboxEvent.getSentAt()).isNull();
+            // Lets an admin find this event again to resend it
+            assertThat(outboxEvent.getAggregateId()).isEqualTo(2L);
             // The payload must carry the new account's id and the profile fields, never the email or password
             assertThat(jsonMapper.readValue(outboxEvent.getPayload(), DoctorAccountCreatedEvent.class))
                     .isEqualTo(new DoctorAccountCreatedEvent(2L, 3L, "Ayşe", "Yılmaz", "Uzm. Dr."));
@@ -435,6 +438,70 @@ class AuthServiceImplTest {
             authService.deleteRejectedDoctor(2L, "Bölüm bulunamadı: 3");
 
             verify(userRepository, never()).delete(any());
+        }
+    }
+
+    @Nested
+    class RetryDoctorProfile {
+
+        private User pendingDoctor() {
+            return User.builder().id(2L).email("doctor@example.com").passwordHash("hashed")
+                    .role(Role.DOCTOR).status(AccountStatus.PENDING_PROFILE).build();
+        }
+
+        @Test
+        void queuesTheOriginalPayloadAgain() {
+            String payload = "{\"userId\":2,\"departmentId\":3,\"firstName\":\"Ayşe\",\"lastName\":\"Yılmaz\",\"title\":\"Dr.\"}";
+            when(userRepository.findById(2L)).thenReturn(Optional.of(pendingDoctor()));
+            when(eventRepository.findFirstByAggregateIdAndEventTypeOrderByIdDesc(2L, OutboxEventType.DOCTOR_ACCOUNT_CREATED))
+                    .thenReturn(Optional.of(OutboxEvent.builder().id(10L).aggregateId(2L)
+                            .eventType(OutboxEventType.DOCTOR_ACCOUNT_CREATED).payload(payload)
+                            .sentAt(java.time.LocalDateTime.now()).build()));
+
+            authService.retryDoctorProfile(2L);
+
+            ArgumentCaptor<OutboxEvent> captor = ArgumentCaptor.forClass(OutboxEvent.class);
+            verify(eventRepository).save(captor.capture());
+            OutboxEvent queued = captor.getValue();
+            // A new, unsent row: the relay picks it up on its next run
+            assertThat(queued.getId()).isNull();
+            assertThat(queued.getSentAt()).isNull();
+            assertThat(queued.getEventType()).isEqualTo(OutboxEventType.DOCTOR_ACCOUNT_CREATED);
+            assertThat(queued.getAggregateId()).isEqualTo(2L);
+            assertThat(queued.getPayload()).isEqualTo(payload);
+        }
+
+        @Test
+        void rejectsAnAccountThatIsNotPending() {
+            User active = pendingDoctor();
+            active.setStatus(AccountStatus.ACTIVE);
+            when(userRepository.findById(2L)).thenReturn(Optional.of(active));
+
+            assertThatThrownBy(() -> authService.retryDoctorProfile(2L))
+                    .isInstanceOf(ProfileRetryNotPossibleException.class);
+
+            verify(eventRepository, never()).save(any());
+        }
+
+        @Test
+        void rejectsWhenThereIsNoProfileDataToSend() {
+            when(userRepository.findById(2L)).thenReturn(Optional.of(pendingDoctor()));
+            when(eventRepository.findFirstByAggregateIdAndEventTypeOrderByIdDesc(2L, OutboxEventType.DOCTOR_ACCOUNT_CREATED))
+                    .thenReturn(Optional.empty());
+
+            assertThatThrownBy(() -> authService.retryDoctorProfile(2L))
+                    .isInstanceOf(ProfileRetryNotPossibleException.class)
+                    .hasMessageContaining("profil bilgisi bulunamadı");
+
+            verify(eventRepository, never()).save(any());
+        }
+
+        @Test
+        void unknownUserIsNotFound() {
+            when(userRepository.findById(2L)).thenReturn(Optional.empty());
+
+            assertThatThrownBy(() -> authService.retryDoctorProfile(2L))
+                    .isInstanceOf(UserNotFoundException.class);
         }
     }
 }

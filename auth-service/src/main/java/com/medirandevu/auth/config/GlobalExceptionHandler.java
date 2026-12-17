@@ -58,4 +58,12 @@ public class GlobalExceptionHandler extends BaseExceptionHandler {
         logRequestError(Level.INFO, req, HttpStatus.NOT_FOUND, ex, ex.getMessage());
         return problem(HttpStatus.NOT_FOUND, "User not found", ex.getMessage());
     }
+
+    // 409 – the admin asked to resend a doctor's profile data, but the account is not waiting
+    // for a profile any more, or there is no data to send
+    @ExceptionHandler(ProfileRetryNotPossibleException.class)
+    public ProblemDetail handleProfileRetryNotPossible(ProfileRetryNotPossibleException ex, HttpServletRequest req) {
+        logRequestError(Level.INFO, req, HttpStatus.CONFLICT, ex, ex.getMessage());
+        return problem(HttpStatus.CONFLICT, "Profile retry not possible", ex.getMessage());
+    }
 }

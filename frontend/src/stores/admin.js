@@ -62,6 +62,19 @@ export const useAdminStore = defineStore('admin', () => {
     return adminApi.createDoctorAccount({ email, password, departmentId, firstName, lastName, title })
   }
 
+  // ---------- doctor accounts waiting for their profile ----------
+  // Normally empty: a profile arrives about a second after the account. Rows that stay
+  // here mean doctor-service is down or a message was lost; the admin can send it again.
+  const pendingDoctors = ref([])
+
+  async function loadPendingDoctors() {
+    pendingDoctors.value = await adminApi.pendingDoctors()
+  }
+
+  async function retryDoctorProfile(userId) {
+    await adminApi.retryDoctorProfile(userId)
+  }
+
   // ---------- departments ----------
   async function createDepartment(data) {
     const created = await adminApi.createDepartment(data)
@@ -108,12 +121,14 @@ export const useAdminStore = defineStore('admin', () => {
   function reset() {
     doctorEmails.value = {}
     doctorPage.value = emptyPage()
+    pendingDoctors.value = []
     appointments.value = []
     patientPage.value = emptyPage()
   }
 
   return {
     doctorPage, doctorEmails, searchDoctors, findDoctors, updateDoctor, createDoctor,
+    pendingDoctors, loadPendingDoctors, retryDoctorProfile,
     createDepartment,
     appointments, searchAppointments, cancelAppointment,
     patientPage, searchPatients, updatePatient,

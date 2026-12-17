@@ -3,6 +3,7 @@ package com.medirandevu.auth.controller;
 import com.medirandevu.auth.config.GlobalExceptionHandler;
 import com.medirandevu.auth.dto.LoginRequest;
 import com.medirandevu.auth.dto.LoginResult;
+import com.medirandevu.auth.dto.PendingDoctorResponse;
 import com.medirandevu.auth.dto.RegisterRequest;
 import com.medirandevu.auth.dto.UpdateUserRequest;
 import com.medirandevu.auth.dto.UserResponse;
@@ -10,6 +11,7 @@ import com.medirandevu.auth.exception.EmailAlreadyExistsException;
 import com.medirandevu.auth.exception.IncorrectPasswordException;
 import com.medirandevu.auth.exception.AccountPendingException;
 import com.medirandevu.auth.exception.InvalidCredentialsException;
+import com.medirandevu.auth.exception.ProfileRetryNotPossibleException;
 import com.medirandevu.auth.exception.UserNotFoundException;
 import com.medirandevu.auth.service.classes.CookieService;
 import com.medirandevu.auth.service.interfaces.AuthService;
@@ -345,5 +347,37 @@ class AuthControllerTest {
         mockMvc.perform(get("/api/auth/users").param("ids", "abc")).andExpect(status().isBadRequest());
 
         verifyNoInteractions(authService);
+    }
+
+    // ---------- pending doctor accounts ----------
+
+    @Test
+    void pendingDoctors_returnsTheList() throws Exception {
+        when(authService.getPendingDoctors())
+                .thenReturn(List.of(new PendingDoctorResponse(102L, "pending@example.com", 420L)));
+
+        mockMvc.perform(get("/api/auth/doctors/pending"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].id").value(102))
+                .andExpect(jsonPath("$[0].email").value("pending@example.com"))
+                .andExpect(jsonPath("$[0].waitingSeconds").value(420));
+    }
+
+    @Test
+    void profileRetry_returns202() throws Exception {
+        mockMvc.perform(post("/api/auth/doctors/102/profile-retry"))
+                .andExpect(status().isAccepted());
+
+        verify(authService).retryDoctorProfile(102L);
+    }
+
+    @Test
+    void profileRetry_returns409WithReasonWhenNotPossible() throws Exception {
+        doThrow(new ProfileRetryNotPossibleException("Bu hesap profil beklemiyor."))
+                .when(authService).retryDoctorProfile(102L);
+
+        mockMvc.perform(post("/api/auth/doctors/102/profile-retry"))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.detail").value("Bu hesap profil beklemiyor."));
     }
 }

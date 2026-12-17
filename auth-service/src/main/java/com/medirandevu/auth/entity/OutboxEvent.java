@@ -17,6 +17,10 @@ public class OutboxEvent {
     @Column(name = "event_type", nullable = false, length = 50)
     private OutboxEventType eventType;
 
+    // The user the event is about; lets an admin resend a doctor's account-created event
+    @Column(name = "aggregate_id")
+    private Long aggregateId;
+
     @Column(nullable = false,  columnDefinition = "TEXT")
     private String payload;
 

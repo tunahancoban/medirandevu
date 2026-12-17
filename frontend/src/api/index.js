@@ -63,6 +63,10 @@ export const adminApi = {
   updateDoctor: (doctorId, doctor) => request(`/api/doctors/${id(doctorId)}`, { method: 'PUT', body: doctor }),
   // Also carries the profile fields: doctor-service creates the profile from them (Kafka)
   createDoctorAccount: (account) => request('/api/auth/doctors', { method: 'POST', body: account }),
+  // Doctor accounts whose profile has not been confirmed by doctor-service yet
+  pendingDoctors: () => request('/api/auth/doctors/pending'),
+  // Sends the account's profile data again; the result arrives later (202, no body)
+  retryDoctorProfile: (userId) => request(`/api/auth/doctors/${id(userId)}/profile-retry`, { method: 'POST' }),
   // Accounts (id, email, role) by auth user id; at most 100 ids per call
   users: (userIds) => request('/api/auth/users', { query: { ids: userIds.join(',') } }),
 

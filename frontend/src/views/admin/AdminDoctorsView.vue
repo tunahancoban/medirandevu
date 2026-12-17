@@ -8,6 +8,8 @@ import { doctorName } from '@/utils/format'
 const MIN_PASSWORD = 8
 // doctor-service creates the profile from a Kafka message about a second after the account
 const PROFILE_RELOAD_MS = 2500
+// Same threshold as auth-service's PendingDoctorMonitor: after this, something is wrong
+const STUCK_AFTER_SECONDS = 5 * 60
 
 const admin = useAdminStore()
 const catalog = useCatalogStore()
@@ -28,6 +30,51 @@ async function loadPage(page = 0) {
     error.value = e.message
   } finally {
     listLoading.value = false
+  }
+}
+
+// ---------- accounts waiting for their profile ----------
+const retryingId = ref(null)
+let reloadTimer = null
+
+// Secondary to the doctor list: if it fails, the section just keeps its last state
+async function loadPending() {
+  try {
+    await admin.loadPendingDoctors()
+  } catch {
+    /* the error, if it matters, shows up on the next action */
+  }
+}
+
+// The profile may exist by now: refresh both lists after doctor-service has had time to answer
+function reloadAfterProfileChange() {
+  clearTimeout(reloadTimer)
+  reloadTimer = setTimeout(() => Promise.all([loadPage(0), loadPending()]), PROFILE_RELOAD_MS)
+}
+
+const isStuck = (p) => p.waitingSeconds >= STUCK_AFTER_SECONDS
+
+function waitingLabel(seconds) {
+  if (seconds < 60) return '1 dakikadan az'
+  if (seconds < 3600) return `${Math.floor(seconds / 60)} dakika`
+  if (seconds < 86400) return `${Math.floor(seconds / 3600)} saat`
+  return `${Math.floor(seconds / 86400)} gün`
+}
+
+async function retryProfile(p) {
+  error.value = ''
+  notice.value = ''
+  retryingId.value = p.id
+  try {
+    await admin.retryDoctorProfile(p.id)
+    notice.value = `${p.email} için profil bilgisi yeniden gönderildi. Sonuç birkaç saniye içinde listeye yansır.`
+    reloadAfterProfileChange()
+  } catch (e) {
+    error.value = e.message
+    // 404/409: the account was activated or deleted meanwhile; show the current state
+    if (e.status === 404 || e.status === 409) loadPending()
+  } finally {
+    retryingId.value = null
   }
 }
 
@@ -70,7 +117,6 @@ const emptyCreate = () => ({ email: '', password: '', title: '', firstName: '', 
 const create = reactive(emptyCreate())
 const createErrors = ref({})
 const creating = ref(false)
-let reloadTimer = null
 
 const passwordError = computed(() =>
   create.password && create.password.length < MIN_PASSWORD ? `Şifre en az ${MIN_PASSWORD} karakter olmalı.` : '',
@@ -93,8 +139,7 @@ async function submitCreate() {
     notice.value = `${name} için hesap oluşturuldu. Profil birkaç saniye içinde listede görünecek.`
     query.value = ''
     // The profile does not exist yet: reload once doctor-service has had time to create it
-    clearTimeout(reloadTimer)
-    reloadTimer = setTimeout(() => loadPage(0), PROFILE_RELOAD_MS)
+    reloadAfterProfileChange()
   } catch (e) {
     createErrors.value = e.fieldErrors ?? {}
     error.value = e.message
@@ -107,7 +152,7 @@ onBeforeUnmount(() => clearTimeout(reloadTimer))
 
 onMounted(async () => {
   try {
-    await Promise.all([loadPage(0), catalog.load()])
+    await Promise.all([loadPage(0), loadPending(), catalog.load()])
   } catch (e) {
     error.value = e.message
   }
@@ -123,6 +168,37 @@ onMounted(async () => {
 
     <p v-if="notice" class="alert alert-success" role="status">{{ notice }}</p>
     <p v-if="error" class="alert alert-error" role="alert">{{ error }}</p>
+
+    <section v-if="admin.pendingDoctors.length" class="card stack" aria-labelledby="pending-title">
+      <h2 id="pending-title">Profili bekleyen hesaplar</h2>
+      <p class="muted small">
+        Doktor profili normalde birkaç saniye içinde oluşur; o zamana kadar hesap giriş yapamaz.
+        5 dakikadan uzun bekleyen bir hesapta sorun vardır: profil bilgisini yeniden gönderebilirsiniz.
+        Bölüm artık yoksa hesap otomatik olarak silinir.
+      </p>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th>E-posta</th><th>Bekliyor</th><th>Durum</th><th></th></tr>
+          </thead>
+          <tbody>
+            <tr v-for="p in admin.pendingDoctors" :key="p.id">
+              <td>{{ p.email }}</td>
+              <td class="muted small">{{ waitingLabel(p.waitingSeconds) }}</td>
+              <td>
+                <span v-if="isStuck(p)" class="badge badge-stuck">Takıldı</span>
+                <span v-else class="badge badge-inactive">Hazırlanıyor</span>
+              </td>
+              <td class="actions">
+                <button type="button" class="btn btn-ghost btn-sm" :disabled="retryingId !== null" @click="retryProfile(p)">
+                  {{ retryingId === p.id ? 'Gönderiliyor…' : 'Tekrar dene' }}
+                </button>
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
 
     <form v-if="showCreate" class="card stack" novalidate @submit.prevent="submitCreate">
       <h2>Yeni doktor</h2>

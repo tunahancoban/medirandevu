@@ -3,3 +3,6 @@ target/
 .idea/
 *.iml
 .mvn/wrapper/maven-wrapper.jar
+
+# Local secrets; .env.example lists the variables
+.env

@@ -13,4 +13,6 @@ public interface AuthService {
     LoginResult updateCurrentUser(Long userId, UpdateUserRequest request);
     void activateDoctor(Long userId);
     void deleteRejectedDoctor(Long userId, String reason);
+    List<PendingDoctorResponse> getPendingDoctors();
+    void retryDoctorProfile(Long userId);
 }

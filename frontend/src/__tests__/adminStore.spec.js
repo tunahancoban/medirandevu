@@ -7,6 +7,8 @@ vi.mock('@/api', () => ({
     doctors: vi.fn(),
     updateDoctor: vi.fn(),
     createDoctorAccount: vi.fn(),
+    pendingDoctors: vi.fn(),
+    retryDoctorProfile: vi.fn(),
     createDepartment: vi.fn(),
     appointments: vi.fn(),
     cancelAppointment: vi.fn(),
@@ -51,6 +53,32 @@ describe('admin store', () => {
     const error = await useAdminStore().createDoctor(NEW_DOCTOR).catch((e) => e)
 
     expect(error.status).toBe(409)
+  })
+
+  it('loads the doctor accounts waiting for their profile', async () => {
+    adminApi.pendingDoctors.mockResolvedValue([{ id: 102, email: 'p@example.com', waitingSeconds: 420 }])
+    const admin = useAdminStore()
+
+    await admin.loadPendingDoctors()
+
+    expect(admin.pendingDoctors).toEqual([{ id: 102, email: 'p@example.com', waitingSeconds: 420 }])
+  })
+
+  it('asks auth-service to send a pending account\'s profile data again', async () => {
+    adminApi.retryDoctorProfile.mockResolvedValue(null)
+
+    await useAdminStore().retryDoctorProfile(102)
+
+    expect(adminApi.retryDoctorProfile).toHaveBeenCalledWith(102)
+  })
+
+  it('passes a retry error on unchanged', async () => {
+    adminApi.retryDoctorProfile.mockRejectedValue(new ApiError(409, { detail: 'Bu hesap profil beklemiyor.' }))
+
+    const error = await useAdminStore().retryDoctorProfile(102).catch((e) => e)
+
+    expect(error.status).toBe(409)
+    expect(error.message).toBe('Bu hesap profil beklemiyor.')
   })
 
   it('replaces an updated doctor on the page and in the public cache', async () => {

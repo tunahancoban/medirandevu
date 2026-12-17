@@ -12,6 +12,7 @@ import com.medirandevu.auth.exception.AccountPendingException;
 import com.medirandevu.auth.exception.EmailAlreadyExistsException;
 import com.medirandevu.auth.exception.IncorrectPasswordException;
 import com.medirandevu.auth.exception.InvalidCredentialsException;
+import com.medirandevu.auth.exception.ProfileRetryNotPossibleException;
 import com.medirandevu.auth.exception.UserNotFoundException;
 import com.medirandevu.auth.repository.UserRepository;
 import com.medirandevu.auth.service.interfaces.AuthService;
@@ -50,7 +51,11 @@ public class AuthServiceImpl implements AuthService {
         UserResponse response = createUser(request.email(), request.password(), Role.DOCTOR, AccountStatus.PENDING_PROFILE);
         DoctorAccountCreatedEvent event = new  DoctorAccountCreatedEvent(response.id(),request.departmentId(), request.firstName(), request.lastName(), request.title());
         String payload = jsonMapper.writeValueAsString(event);
-        OutboxEvent outboxEvent = OutboxEvent.builder().eventType(OutboxEventType.DOCTOR_ACCOUNT_CREATED).payload(payload).build();
+        OutboxEvent outboxEvent = OutboxEvent.builder()
+                .eventType(OutboxEventType.DOCTOR_ACCOUNT_CREATED)
+                .aggregateId(response.id())
+                .payload(payload)
+                .build();
         eventRepository.save(outboxEvent);
         return response;
 
@@ -177,5 +182,35 @@ public class AuthServiceImpl implements AuthService {
                             log.warn("Doctor account {} deleted, profile rejected: {}", userId, reason);
                         },
                         () -> log.info("Doctor account {} is not pending, rejection ignored", userId));
+    }
+
+    /** For the admin panel: doctor accounts whose profile has not been confirmed yet. */
+    @Override
+    public List<PendingDoctorResponse> getPendingDoctors() {
+        return userRepository.findPendingDoctors();
+    }
+
+    /**
+     * Puts the account's original DoctorAccountCreatedEvent into the outbox again. Safe in every
+     * case: doctor-service creates the profile, or answers "created" again if it already exists
+     * (lost reply), or rejects it if the department is gone (the account is then deleted).
+     */
+    @Override
+    @Transactional
+    public void retryDoctorProfile(Long userId) {
+        User user = userRepository.findById(userId).orElseThrow(() -> new UserNotFoundException(userId));
+        if (user.getStatus() != AccountStatus.PENDING_PROFILE) {
+            throw new ProfileRetryNotPossibleException("Bu hesap profil beklemiyor.");
+        }
+        OutboxEvent original = eventRepository
+                .findFirstByAggregateIdAndEventTypeOrderByIdDesc(userId, OutboxEventType.DOCTOR_ACCOUNT_CREATED)
+                .orElseThrow(() -> new ProfileRetryNotPossibleException(
+                        "Bu hesabın profil bilgisi bulunamadı. Hesabı silip doktoru yeniden ekleyin."));
+        eventRepository.save(OutboxEvent.builder()
+                .eventType(OutboxEventType.DOCTOR_ACCOUNT_CREATED)
+                .aggregateId(userId)
+                .payload(original.getPayload())
+                .build());
+        log.info("Doctor account {}: account-created event queued again by an admin", userId);
     }
 }
