@@ -1,5 +1,11 @@
 package com.medirandevu.auth.service;
 
+import com.medirandevu.auth.dto.CreateDoctorAccountRequest;
+import com.medirandevu.auth.entity.AccountStatus;
+import com.medirandevu.auth.entity.OutboxEvent;
+import com.medirandevu.auth.entity.OutboxEventType;
+import com.medirandevu.auth.repository.OutboxEventRepository;
+import com.medirandevu.common.event.DoctorAccountCreatedEvent;
 import com.medirandevu.common.security.Role;
 import com.medirandevu.auth.dto.LoginRequest;
 import com.medirandevu.auth.dto.LoginResult;
@@ -7,6 +13,7 @@ import com.medirandevu.auth.dto.RegisterRequest;
 import com.medirandevu.auth.dto.UpdateUserRequest;
 import com.medirandevu.auth.dto.UserResponse;
 import com.medirandevu.auth.entity.User;
+import com.medirandevu.auth.exception.AccountPendingException;
 import com.medirandevu.auth.exception.EmailAlreadyExistsException;
 import com.medirandevu.auth.exception.IncorrectPasswordException;
 import com.medirandevu.auth.exception.InvalidCredentialsException;
@@ -20,8 +27,10 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
+import org.mockito.Spy;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.security.crypto.password.PasswordEncoder;
+import tools.jackson.databind.json.JsonMapper;
 
 import java.util.Optional;
 
@@ -35,8 +44,11 @@ import static org.mockito.Mockito.*;
 class AuthServiceImplTest {
 
     @Mock UserRepository userRepository;
+    @Mock OutboxEventRepository eventRepository;
     @Mock PasswordEncoder passwordEncoder;
     @Mock JwtService jwtService;
+    // A real mapper, so the test checks the JSON that is actually written
+    @Spy JsonMapper jsonMapper = JsonMapper.builder().build();
 
     @InjectMocks AuthServiceImpl authService;
 
@@ -72,6 +84,8 @@ class AuthServiceImplTest {
             assertThat(saved.getPasswordHash()).isEqualTo("hashed");
             assertThat(saved.getRole()).isEqualTo(Role.PATIENT);
             assertThat(saved.isEnabled()).isTrue();
+            // Patients can log in right away
+            assertThat(saved.getStatus()).isEqualTo(AccountStatus.ACTIVE);
 
             assertThat(response).isEqualTo(new UserResponse(1L, "ali@example.com", "PATIENT"));
         }
@@ -86,6 +100,57 @@ class AuthServiceImplTest {
 
             verify(userRepository, never()).save(any());
             verifyNoInteractions(passwordEncoder);
+        }
+    }
+
+    @Nested
+    class CreateDoctorAccount {
+
+        private final CreateDoctorAccountRequest request = new CreateDoctorAccountRequest(
+                "  Doctor@Example.COM ", "secret123", 3L, "Ayşe", "Yılmaz", "Uzm. Dr.");
+
+        @Test
+        void savesDoctorAndWritesAccountCreatedEventToOutbox() {
+            when(userRepository.existsByEmail("doctor@example.com")).thenReturn(false);
+            when(passwordEncoder.encode("secret123")).thenReturn("hashed");
+            when(userRepository.save(any(User.class))).thenAnswer(inv -> {
+                User u = inv.getArgument(0);
+                u.setId(2L);
+                return u;
+            });
+
+            UserResponse response = authService.createDoctorAccount(request);
+
+            ArgumentCaptor<User> userCaptor = ArgumentCaptor.forClass(User.class);
+            verify(userRepository).save(userCaptor.capture());
+            User saved = userCaptor.getValue();
+            assertThat(saved.getEmail()).isEqualTo("doctor@example.com");
+            assertThat(saved.getPasswordHash()).isEqualTo("hashed");
+            assertThat(saved.getRole()).isEqualTo(Role.DOCTOR);
+            // Blocked from login until doctor-service confirms the profile
+            assertThat(saved.getStatus()).isEqualTo(AccountStatus.PENDING_PROFILE);
+            assertThat(response).isEqualTo(new UserResponse(2L, "doctor@example.com", "DOCTOR"));
+
+            ArgumentCaptor<OutboxEvent> eventCaptor = ArgumentCaptor.forClass(OutboxEvent.class);
+            verify(eventRepository).save(eventCaptor.capture());
+            OutboxEvent outboxEvent = eventCaptor.getValue();
+            assertThat(outboxEvent.getEventType()).isEqualTo(OutboxEventType.DOCTOR_ACCOUNT_CREATED);
+            assertThat(outboxEvent.getSentAt()).isNull();
+            // The payload must carry the new account's id and the profile fields, never the email or password
+            assertThat(jsonMapper.readValue(outboxEvent.getPayload(), DoctorAccountCreatedEvent.class))
+                    .isEqualTo(new DoctorAccountCreatedEvent(2L, 3L, "Ayşe", "Yılmaz", "Uzm. Dr."));
+            assertThat(outboxEvent.getPayload()).doesNotContain("doctor@example.com", "secret123", "hashed");
+        }
+
+        @Test
+        void duplicateEmailWritesNoOutboxEvent() {
+            when(userRepository.existsByEmail("doctor@example.com")).thenReturn(true);
+
+            assertThatThrownBy(() -> authService.createDoctorAccount(request))
+                    .isInstanceOf(EmailAlreadyExistsException.class);
+
+            verify(userRepository, never()).save(any());
+            verifyNoInteractions(eventRepository);
         }
     }
 
@@ -134,6 +199,34 @@ class AuthServiceImplTest {
                     .isInstanceOf(InvalidCredentialsException.class);
 
             verify(passwordEncoder, never()).matches(anyString(), anyString());
+            verifyNoInteractions(jwtService);
+        }
+
+        @Test
+        void pendingAccountWithCorrectPasswordGetsAccountPending() {
+            User pending = user(true);
+            pending.setStatus(AccountStatus.PENDING_PROFILE);
+            when(userRepository.findByEmail("ali@example.com")).thenReturn(Optional.of(pending));
+            when(passwordEncoder.matches("secret1", "hashed")).thenReturn(true);
+
+            assertThatThrownBy(() -> authService.login(new LoginRequest("ali@example.com", "secret1")))
+                    .isInstanceOf(AccountPendingException.class);
+
+            verifyNoInteractions(jwtService);
+        }
+
+        @Test
+        void pendingAccountWithWrongPasswordGetsInvalidCredentials() {
+            // The status check runs after the password check, so a stranger
+            // cannot learn that this email is a pending doctor account.
+            User pending = user(true);
+            pending.setStatus(AccountStatus.PENDING_PROFILE);
+            when(userRepository.findByEmail("ali@example.com")).thenReturn(Optional.of(pending));
+            when(passwordEncoder.matches("wrong", "hashed")).thenReturn(false);
+
+            assertThatThrownBy(() -> authService.login(new LoginRequest("ali@example.com", "wrong")))
+                    .isInstanceOf(InvalidCredentialsException.class);
+
             verifyNoInteractions(jwtService);
         }
     }
@@ -267,5 +360,81 @@ class AuthServiceImplTest {
 
         assertThat(authService.getUsers(java.util.List.of(1L, 99L)))
                 .containsExactly(new UserResponse(1L, "ali@example.com", "PATIENT"));
+    }
+
+    @Nested
+    class DoctorProfileReplies {
+
+        private User doctor(AccountStatus status) {
+            return User.builder()
+                    .id(2L)
+                    .email("doctor@example.com")
+                    .passwordHash("hashed")
+                    .role(Role.DOCTOR)
+                    .status(status)
+                    .build();
+        }
+
+        @Test
+        void activateTurnsPendingDoctorActive() {
+            User pending = doctor(AccountStatus.PENDING_PROFILE);
+            when(userRepository.findById(2L)).thenReturn(Optional.of(pending));
+
+            authService.activateDoctor(2L);
+
+            // No save call needed: the entity is managed, the change is flushed at commit
+            assertThat(pending.getStatus()).isEqualTo(AccountStatus.ACTIVE);
+            verify(userRepository, never()).delete(any());
+        }
+
+        @Test
+        void activateLeavesActiveAccountAsItIs() {
+            // A redelivered "created" message
+            User active = doctor(AccountStatus.ACTIVE);
+            when(userRepository.findById(2L)).thenReturn(Optional.of(active));
+
+            authService.activateDoctor(2L);
+
+            assertThat(active.getStatus()).isEqualTo(AccountStatus.ACTIVE);
+        }
+
+        @Test
+        void activateIgnoresUnknownUser() {
+            when(userRepository.findById(2L)).thenReturn(Optional.empty());
+
+            authService.activateDoctor(2L);
+
+            verify(userRepository, never()).delete(any());
+        }
+
+        @Test
+        void rejectDeletesPendingDoctor() {
+            User pending = doctor(AccountStatus.PENDING_PROFILE);
+            when(userRepository.findById(2L)).thenReturn(Optional.of(pending));
+
+            authService.deleteRejectedDoctor(2L, "Bölüm bulunamadı: 3");
+
+            verify(userRepository).delete(pending);
+        }
+
+        @Test
+        void rejectNeverDeletesAnActiveAccount() {
+            // A late or wrong rejection must not remove a working account
+            when(userRepository.findById(2L)).thenReturn(Optional.of(doctor(AccountStatus.ACTIVE)));
+
+            authService.deleteRejectedDoctor(2L, "Bölüm bulunamadı: 3");
+
+            verify(userRepository, never()).delete(any());
+        }
+
+        @Test
+        void rejectIgnoresAlreadyDeletedAccount() {
+            // A redelivered "rejected" message: the account is gone already
+            when(userRepository.findById(2L)).thenReturn(Optional.empty());
+
+            authService.deleteRejectedDoctor(2L, "Bölüm bulunamadı: 3");
+
+            verify(userRepository, never()).delete(any());
+        }
     }
 }

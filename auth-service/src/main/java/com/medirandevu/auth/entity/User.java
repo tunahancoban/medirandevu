@@ -30,6 +30,11 @@ public class User {
     @Builder.Default
     private boolean enabled = true;
 
+    @Enumerated(EnumType.STRING)
+    @Column(nullable = false, length =20)
+    @Builder.Default
+    private AccountStatus status = AccountStatus.ACTIVE;
+
     // Filled by the database (DEFAULT NOW() in V1__create_users.sql); JPA never writes it.
     @Column(name = "created_at", insertable = false , updatable = false)
     private LocalDateTime createdAt;

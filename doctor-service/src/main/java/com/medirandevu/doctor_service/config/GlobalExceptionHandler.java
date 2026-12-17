@@ -31,21 +31,6 @@ public class GlobalExceptionHandler extends BaseExceptionHandler {
         return problem(HttpStatus.CONFLICT, "Doctor inactive", ex.getMessage());
     }
 
-    // 422 – the userId is not an auth-service account with role DOCTOR
-    @ExceptionHandler(InvalidDoctorAccountException.class)
-    public ProblemDetail handleInvalidDoctorAccount(InvalidDoctorAccountException ex, HttpServletRequest req) {
-        logRequestError(Level.INFO, req, HttpStatus.UNPROCESSABLE_CONTENT, ex, ex.getMessage());
-        return problem(HttpStatus.UNPROCESSABLE_CONTENT, "Invalid doctor account", ex.getMessage());
-    }
-
-    // 503 – auth-service down or failing; the cause (with the URL) goes only to the log
-    @ExceptionHandler(AuthServiceUnavailableException.class)
-    public ProblemDetail handleAuthServiceUnavailable(AuthServiceUnavailableException ex, HttpServletRequest req) {
-        logRequestError(Level.ERROR, req, HttpStatus.SERVICE_UNAVAILABLE, ex,
-                "auth-service unavailable, cause=" + ex.getCause());
-        return problem(HttpStatus.SERVICE_UNAVAILABLE, "Service unavailable", ex.getMessage());
-    }
-
     // 400 – time-off range rejected by a business rule (past day, too long, ...)
     @ExceptionHandler(InvalidTimeOffException.class)
     public ProblemDetail handleInvalidTimeOff(InvalidTimeOffException ex, HttpServletRequest req) {

@@ -11,4 +11,6 @@ public interface AuthService {
     List<UserResponse> getUsers(List<Long> ids);
     UserResponse createDoctorAccount(CreateDoctorAccountRequest request);
     LoginResult updateCurrentUser(Long userId, UpdateUserRequest request);
+    void activateDoctor(Long userId);
+    void deleteRejectedDoctor(Long userId, String reason);
 }

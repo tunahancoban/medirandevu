@@ -1,12 +1,10 @@
 package com.medirandevu.doctor_service.service.classes;
 
+import com.medirandevu.common.event.DoctorAccountCreatedEvent;
 import com.medirandevu.common.security.Role;
 import com.medirandevu.common.error.DuplicateResourceException;
 import com.medirandevu.common.error.ResourceNotFoundException;
 import com.medirandevu.common.web.SearchTerms;
-import com.medirandevu.doctor_service.client.AuthClient;
-import com.medirandevu.doctor_service.client.AuthUser;
-import com.medirandevu.doctor_service.dto.CreateDoctorRequest;
 import com.medirandevu.doctor_service.dto.DoctorResponse;
 import com.medirandevu.doctor_service.dto.PageResponse;
 import com.medirandevu.doctor_service.dto.UpdateDoctorRequest;
@@ -18,20 +16,23 @@ import com.medirandevu.doctor_service.repository.DoctorRepository;
 import com.medirandevu.doctor_service.service.interfaces.DoctorService;
 import org.springframework.transaction.annotation.Transactional;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.web.client.HttpClientErrorException;
 import org.springframework.web.client.HttpServerErrorException;
 import org.springframework.web.client.ResourceAccessException;
 
+import java.util.Optional;
 
+
+@Slf4j
 @Service
 @RequiredArgsConstructor
 @Transactional(readOnly = true)
 public class DoctorServiceImpl implements DoctorService {
     private final DoctorRepository doctorRepository;
     private final DepartmentRepository departmentRepository;
-    private final AuthClient authClient;
 
     @Override
     public PageResponse<DoctorResponse> getAll(Long departmentId, String query, Pageable pageable) {
@@ -60,40 +61,32 @@ public class DoctorServiceImpl implements DoctorService {
                 .map(this::toResponse)
                 .orElseThrow(() -> new DoctorProfileMissingException());    }
 
-    // Must stay: without it the class-level readOnly transaction applies and Postgres rejects the INSERT.
-    // The auth-service call runs inside the transaction; acceptable for a rare admin-only action.
+    /**
+     * Called for each DoctorAccountCreated message. A message can arrive more than once
+     * (the outbox relay delivers at least once), so an existing profile is not an error.
+     * A missing or inactive department throws ResourceNotFoundException; the listener
+     * answers it with a DoctorProfileRejectedEvent, so auth-service deletes the account.
+     */
     @Override
     @Transactional
-    public DoctorResponse create(CreateDoctorRequest request) {
-        ensureDoctorAccount(request.userId());
-        if (doctorRepository.existsByUserId(request.userId())) {
-            throw new DuplicateResourceException("Bu kullanıcıya ait doktor profili zaten var");
+    public Long createFromEvent(DoctorAccountCreatedEvent event) {
+        // A redelivered message: don't create a second profile, but return the existing id
+        // so the listener sends the "created" reply again (it may have been lost the first time).
+        Optional<Doctor> existing = doctorRepository.findByUserId(event.userId());
+        if (existing.isPresent()) {
+            log.info("Doctor profile for user {} already exists, skipping the event", event.userId());
+            return existing.get().getId();
         }
-
 
         Doctor saved = doctorRepository.save(Doctor.builder()
-                .userId(request.userId())
-                .department(getDepartment(request.departmentId()))
-                .firstName(request.firstName().trim())
-                .lastName(request.lastName().trim())
-                .title(request.title().trim())
+                .userId(event.userId())
+                .department(getDepartment(event.departmentId()))
+                .firstName(event.firstName().trim())
+                .lastName(event.lastName().trim())
+                .title(event.title().trim())
                 .build());
-        return toResponse(saved);
-    }
-
-    // doctor-service cannot see auth_db, so it asks auth-service whether the user exists and is a doctor
-    private void ensureDoctorAccount(Long userId) {
-        AuthUser user;
-        try {
-            user = authClient.getUser(userId);
-        } catch (HttpClientErrorException.NotFound e) {
-            throw new InvalidDoctorAccountException("Kullanıcı bulunamadı: " + userId);
-        } catch (ResourceAccessException | HttpServerErrorException e) {
-            throw new AuthServiceUnavailableException(e);
-        }
-        if (user.role() != Role.DOCTOR) {
-            throw new InvalidDoctorAccountException("Bu kullanıcı doktor hesabı değil");
-        }
+        log.info("Created doctor profile {} for user {}", saved.getId(), event.userId());
+        return saved.getId();
     }
 
     @Override

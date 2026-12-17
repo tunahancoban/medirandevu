@@ -54,19 +54,12 @@ export const useAdminStore = defineStore('admin', () => {
   }
 
   /**
-   * A doctor needs an account (auth-service) and a profile (doctor-service). If the profile
-   * step fails, the account already exists: pass its id back as `userId` to only retry the profile.
+   * One request: auth-service creates the account and passes the profile fields on through
+   * Kafka; doctor-service creates the profile a moment later. The response is the account
+   * only, so the new doctor shows up in the list after a reload, not right away.
    */
-  async function createDoctor({ email, password, userId, departmentId, firstName, lastName, title }) {
-    const accountId = userId ?? (await adminApi.createDoctorAccount(email, password)).id
-    try {
-      const created = await adminApi.createDoctorProfile({ userId: accountId, departmentId, firstName, lastName, title })
-      useCatalogStore().remember([created])
-      return created
-    } catch (e) {
-      e.accountId = accountId
-      throw e
-    }
+  function createDoctor({ email, password, departmentId, firstName, lastName, title }) {
+    return adminApi.createDoctorAccount({ email, password, departmentId, firstName, lastName, title })
   }
 
   // ---------- departments ----------

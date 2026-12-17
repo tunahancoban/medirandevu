@@ -1,8 +1,14 @@
 package com.medirandevu.auth.service.classes;
 
+import com.medirandevu.auth.entity.AccountStatus;
+import com.medirandevu.auth.entity.OutboxEvent;
+import com.medirandevu.auth.entity.OutboxEventType;
+import com.medirandevu.auth.repository.OutboxEventRepository;
 import com.medirandevu.common.security.Role;
+import com.medirandevu.common.event.DoctorAccountCreatedEvent;
 import com.medirandevu.auth.dto.*;
 import com.medirandevu.auth.entity.User;
+import com.medirandevu.auth.exception.AccountPendingException;
 import com.medirandevu.auth.exception.EmailAlreadyExistsException;
 import com.medirandevu.auth.exception.IncorrectPasswordException;
 import com.medirandevu.auth.exception.InvalidCredentialsException;
@@ -10,35 +16,47 @@ import com.medirandevu.auth.exception.UserNotFoundException;
 import com.medirandevu.auth.repository.UserRepository;
 import com.medirandevu.auth.service.interfaces.AuthService;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import tools.jackson.databind.json.JsonMapper;
 
 import java.util.List;
 
 
 @Service
 @RequiredArgsConstructor
+@Slf4j
 public class AuthServiceImpl implements AuthService {
     private final UserRepository userRepository;
+    private final OutboxEventRepository eventRepository;
     private final PasswordEncoder passwordEncoder;
     private final JwtService jwtService;
+    private final JsonMapper jsonMapper;
 
     /** Public self-registration always creates a PATIENT, so callers cannot choose their role. */
     @Override
     @Transactional
     public UserResponse register(RegisterRequest request) {
-        return createUser(request.email(), request.password(), Role.PATIENT);
+        return createUser(request.email(), request.password(), Role.PATIENT, AccountStatus.ACTIVE);
     }
 
     /** Doctor accounts are created by an admin only (enforced in AuthController via @PreAuthorize). */
     @Override
     @Transactional
     public UserResponse createDoctorAccount(CreateDoctorAccountRequest request) {
-        return createUser(request.email(), request.password(), Role.DOCTOR);
+
+        UserResponse response = createUser(request.email(), request.password(), Role.DOCTOR, AccountStatus.PENDING_PROFILE);
+        DoctorAccountCreatedEvent event = new  DoctorAccountCreatedEvent(response.id(),request.departmentId(), request.firstName(), request.lastName(), request.title());
+        String payload = jsonMapper.writeValueAsString(event);
+        OutboxEvent outboxEvent = OutboxEvent.builder().eventType(OutboxEventType.DOCTOR_ACCOUNT_CREATED).payload(payload).build();
+        eventRepository.save(outboxEvent);
+        return response;
+
     }
 
-    private UserResponse createUser(String rawEmail, String rawPassword, Role role) {
+    private UserResponse createUser(String rawEmail, String rawPassword, Role role, AccountStatus status) {
         // Normalize so "Ali@Example.com " and "ali@example.com" are the same account.
         String email = rawEmail.trim().toLowerCase();
 
@@ -54,6 +72,7 @@ public class AuthServiceImpl implements AuthService {
                 .email(email)
                 .passwordHash(passwordEncoder.encode(rawPassword))
                 .role(role)
+                .status(status)
                 .build();
         return toResponse(userRepository.save(user));
     }
@@ -73,7 +92,9 @@ public class AuthServiceImpl implements AuthService {
                 .filter(User::isEnabled)
                 .filter(u -> passwordEncoder.matches(request.password(), u.getPasswordHash()))
                 .orElseThrow(InvalidCredentialsException::new);
-
+        if (user.getStatus() != AccountStatus.ACTIVE) {
+            throw new AccountPendingException();
+        }
         return new LoginResult(jwtService.generateToken(user), toResponse(user));
 
     }
@@ -128,5 +149,33 @@ public class AuthServiceImpl implements AuthService {
     // Maps the entity to a DTO so the password hash never leaves the service layer.
     private UserResponse toResponse(User user) {
         return new UserResponse(user.getId(), user.getEmail(), user.getRole().name());
+    }
+
+    /** doctor-service created the profile: the doctor can log in from now on. */
+    @Override
+    @Transactional
+    public void activateDoctor(Long userId) {
+        userRepository.findById(userId)
+                .filter(u -> u.getStatus() == AccountStatus.PENDING_PROFILE)
+                .ifPresentOrElse(
+                        u -> {
+                            u.setStatus(AccountStatus.ACTIVE);
+                            log.info("Doctor account {} activated", userId);
+                        },
+                        () -> log.info("Doctor account {} is not pending, nothing to activate", userId));
+    }
+
+    /** doctor-service rejected the profile: remove the account so no doctor is left without a profile. */
+    @Override
+    @Transactional
+    public void deleteRejectedDoctor(Long userId, String reason) {
+        userRepository.findById(userId)
+                .filter(u -> u.getStatus() == AccountStatus.PENDING_PROFILE)
+                .ifPresentOrElse(
+                        u -> {
+                            userRepository.delete(u);
+                            log.warn("Doctor account {} deleted, profile rejected: {}", userId, reason);
+                        },
+                        () -> log.info("Doctor account {} is not pending, rejection ignored", userId));
     }
 }

@@ -16,5 +16,11 @@ services:
       interval: 5s
       retries: 5
 
+  kafka:
+    image: apache/kafka:4.1.0
+    container_name: medi-kafka
+    ports:
+      - "9092:9092"
+
 volumes:
   pgdata:

@@ -1,11 +1,13 @@
 <script setup>
-import { computed, onMounted, reactive, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
 import PagerNav from '@/components/PagerNav.vue'
 import { useAdminStore } from '@/stores/admin'
 import { useCatalogStore } from '@/stores/catalog'
 import { doctorName } from '@/utils/format'
 
 const MIN_PASSWORD = 8
+// doctor-service creates the profile from a Kafka message about a second after the account
+const PROFILE_RELOAD_MS = 2500
 
 const admin = useAdminStore()
 const catalog = useCatalogStore()
@@ -68,15 +70,14 @@ const emptyCreate = () => ({ email: '', password: '', title: '', firstName: '', 
 const create = reactive(emptyCreate())
 const createErrors = ref({})
 const creating = ref(false)
-// Set when the account was created but the profile step failed: only the profile is retried
-const pendingAccountId = ref(null)
+let reloadTimer = null
 
 const passwordError = computed(() =>
   create.password && create.password.length < MIN_PASSWORD ? `Şifre en az ${MIN_PASSWORD} karakter olmalı.` : '',
 )
 const canCreate = computed(
   () =>
-    (pendingAccountId.value || (create.email && create.password.length >= MIN_PASSWORD)) &&
+    create.email && create.password.length >= MIN_PASSWORD &&
     create.title && create.firstName && create.lastName && create.departmentId && !creating.value,
 )
 
@@ -85,29 +86,24 @@ async function submitCreate() {
   createErrors.value = {}
   creating.value = true
   try {
-    const created = await admin.createDoctor({
-      ...create,
-      departmentId: Number(create.departmentId),
-      userId: pendingAccountId.value,
-    })
+    await admin.createDoctor({ ...create, departmentId: Number(create.departmentId) })
+    const name = doctorName(create)
     Object.assign(create, emptyCreate())
-    pendingAccountId.value = null
     showCreate.value = false
-    notice.value = `${doctorName(created)} eklendi.`
+    notice.value = `${name} için hesap oluşturuldu. Profil birkaç saniye içinde listede görünecek.`
     query.value = ''
-    await loadPage(0)
+    // The profile does not exist yet: reload once doctor-service has had time to create it
+    clearTimeout(reloadTimer)
+    reloadTimer = setTimeout(() => loadPage(0), PROFILE_RELOAD_MS)
   } catch (e) {
     createErrors.value = e.fieldErrors ?? {}
-    if (e.accountId) {
-      pendingAccountId.value = e.accountId
-      error.value = `Giriş hesabı oluşturuldu (kullanıcı #${e.accountId}) ama doktor profili kaydedilemedi: ${e.message} Bilgileri düzeltip tekrar kaydedin.`
-    } else {
-      error.value = e.message
-    }
+    error.value = e.message
   } finally {
     creating.value = false
   }
 }
+
+onBeforeUnmount(() => clearTimeout(reloadTimer))
 
 onMounted(async () => {
   try {
@@ -134,12 +130,12 @@ onMounted(async () => {
       <div class="fields-2">
         <div class="field">
           <label for="new-email">E-posta</label>
-          <input id="new-email" v-model="create.email" type="email" autocomplete="off" :disabled="!!pendingAccountId" required />
+          <input id="new-email" v-model="create.email" type="email" autocomplete="off" required />
           <p v-if="createErrors.email" class="field-error">{{ createErrors.email }}</p>
         </div>
         <div class="field">
           <label for="new-password">Geçici şifre</label>
-          <input id="new-password" v-model="create.password" type="password" autocomplete="new-password" :disabled="!!pendingAccountId" required />
+          <input id="new-password" v-model="create.password" type="password" autocomplete="new-password" required />
           <p v-if="passwordError || createErrors.password" class="field-error">{{ passwordError || createErrors.password }}</p>
         </div>
         <div class="field">
@@ -167,7 +163,7 @@ onMounted(async () => {
       </div>
       <div class="row">
         <button class="btn" type="submit" :disabled="!canCreate">{{ creating ? 'Kaydediliyor…' : 'Kaydet' }}</button>
-        <button v-if="!pendingAccountId" type="button" class="btn btn-ghost" @click="showCreate = false">Vazgeç</button>
+        <button type="button" class="btn btn-ghost" @click="showCreate = false">Vazgeç</button>
       </div>
     </form>
 

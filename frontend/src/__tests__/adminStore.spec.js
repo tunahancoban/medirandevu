@@ -7,7 +7,6 @@ vi.mock('@/api', () => ({
     doctors: vi.fn(),
     updateDoctor: vi.fn(),
     createDoctorAccount: vi.fn(),
-    createDoctorProfile: vi.fn(),
     createDepartment: vi.fn(),
     appointments: vi.fn(),
     cancelAppointment: vi.fn(),
@@ -33,43 +32,25 @@ describe('admin store', () => {
     vi.clearAllMocks()
   })
 
-  it('creates the account first, then the doctor profile linked to it', async () => {
+  it('creates a doctor with one request that carries the account and the profile fields', async () => {
     adminApi.createDoctorAccount.mockResolvedValue({ id: 42, email: 'dr@example.com', role: 'DOCTOR' })
-    adminApi.createDoctorProfile.mockResolvedValue({ ...DOCTOR, id: 9, userId: 42 })
-    const admin = useAdminStore()
 
-    await admin.createDoctor(NEW_DOCTOR)
+    const account = await useAdminStore().createDoctor(NEW_DOCTOR)
 
-    expect(adminApi.createDoctorAccount).toHaveBeenCalledWith('dr@example.com', 'Secret123')
-    expect(adminApi.createDoctorProfile).toHaveBeenCalledWith({
-      userId: 42, departmentId: 2, firstName: 'Ali', lastName: 'Kaya', title: 'Dr.',
+    // doctor-service creates the profile itself from the Kafka message
+    expect(adminApi.createDoctorAccount).toHaveBeenCalledTimes(1)
+    expect(adminApi.createDoctorAccount).toHaveBeenCalledWith({
+      email: 'dr@example.com', password: 'Secret123', departmentId: 2, firstName: 'Ali', lastName: 'Kaya', title: 'Dr.',
     })
-    expect(useCatalogStore().doctorsById.get(9).firstName).toBe('Ayşe') // name known elsewhere
+    expect(account.id).toBe(42)
   })
 
-  it('reports the created account when the profile step fails, and retries only the profile', async () => {
-    adminApi.createDoctorAccount.mockResolvedValue({ id: 42 })
-    adminApi.createDoctorProfile.mockRejectedValueOnce(new ApiError(404, { detail: 'Bölüm bulunamadı: 2' }))
-    const admin = useAdminStore()
-
-    const error = await admin.createDoctor(NEW_DOCTOR).catch((e) => e)
-    expect(error.accountId).toBe(42)
-
-    adminApi.createDoctorProfile.mockResolvedValue({ ...DOCTOR, id: 9, userId: 42 })
-    await admin.createDoctor({ ...NEW_DOCTOR, userId: 42 })
-
-    expect(adminApi.createDoctorAccount).toHaveBeenCalledTimes(1) // no second account
-    expect(adminApi.createDoctorProfile).toHaveBeenLastCalledWith(expect.objectContaining({ userId: 42 }))
-  })
-
-  it('does not report an account when the account step itself fails', async () => {
+  it('passes an account error on unchanged', async () => {
     adminApi.createDoctorAccount.mockRejectedValue(new ApiError(409, { detail: 'E-posta kayıtlı' }))
 
     const error = await useAdminStore().createDoctor(NEW_DOCTOR).catch((e) => e)
 
     expect(error.status).toBe(409)
-    expect(error.accountId).toBeUndefined()
-    expect(adminApi.createDoctorProfile).not.toHaveBeenCalled()
   })
 
   it('replaces an updated doctor on the page and in the public cache', async () => {

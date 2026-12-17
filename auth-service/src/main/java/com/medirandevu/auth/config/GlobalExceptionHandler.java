@@ -1,9 +1,6 @@
 package com.medirandevu.auth.config;
 
-import com.medirandevu.auth.exception.EmailAlreadyExistsException;
-import com.medirandevu.auth.exception.IncorrectPasswordException;
-import com.medirandevu.auth.exception.InvalidCredentialsException;
-import com.medirandevu.auth.exception.UserNotFoundException;
+import com.medirandevu.auth.exception.*;
 import com.medirandevu.common.error.BaseExceptionHandler;
 import jakarta.servlet.http.HttpServletRequest;
 import org.slf4j.event.Level;
@@ -29,6 +26,13 @@ public class GlobalExceptionHandler extends BaseExceptionHandler {
         logRequestError(Level.INFO, req, HttpStatus.CONFLICT, ex, "email already registered");
         return problem(HttpStatus.CONFLICT, "Email already exists", ex.getMessage());
     }
+
+    @ExceptionHandler(AccountPendingException.class)
+    public ProblemDetail handleAccountPending(AccountPendingException ex, HttpServletRequest req) {
+        logRequestError(Level.INFO, req, HttpStatus.FORBIDDEN, ex, "login while profile pending");
+        return problem(HttpStatus.FORBIDDEN, "Account pending", ex.getMessage());
+    }
+
 
     // 401 – wrong email or password (deliberately not saying which).
     // WARN: failed logins are security events (a burst of them means password guessing).

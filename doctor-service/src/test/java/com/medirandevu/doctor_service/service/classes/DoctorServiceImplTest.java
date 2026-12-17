@@ -1,10 +1,7 @@
 package com.medirandevu.doctor_service.service.classes;
 
+import com.medirandevu.common.event.DoctorAccountCreatedEvent;
 import com.medirandevu.common.security.Role;
-import com.medirandevu.doctor_service.client.AuthClient;
-import com.medirandevu.doctor_service.client.AuthUser;
-import com.medirandevu.doctor_service.exception.AuthServiceUnavailableException;
-import com.medirandevu.doctor_service.exception.InvalidDoctorAccountException;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.client.HttpClientErrorException;
 import org.springframework.web.client.HttpServerErrorException;
@@ -15,7 +12,6 @@ import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.Page;
 import com.medirandevu.doctor_service.dto.PageResponse;
-import com.medirandevu.doctor_service.dto.CreateDoctorRequest;
 import com.medirandevu.doctor_service.dto.DoctorResponse;
 import com.medirandevu.doctor_service.entity.Department;
 import com.medirandevu.doctor_service.entity.Doctor;
@@ -46,7 +42,6 @@ class DoctorServiceImplTest {
 
     @Mock DoctorRepository doctorRepository;
     @Mock DepartmentRepository departmentRepository;
-    @Mock AuthClient authClient;
     @InjectMocks DoctorServiceImpl doctorService;
 
     private final Department cardiology = Department.builder().id(3L).name("Kardiyoloji").build();
@@ -145,14 +140,14 @@ class DoctorServiceImplTest {
                 .isInstanceOf(ResourceNotFoundException.class);
     }
 
-    // ---------- create ----------
+    // ---------- createFromEvent (Kafka) ----------
 
-    private static final AuthUser DOCTOR_ACCOUNT = new AuthUser(7L, "doc@example.com", Role.DOCTOR);
+    private static final DoctorAccountCreatedEvent EVENT =
+            new DoctorAccountCreatedEvent(7L, 3L, " Ayşe ", " Yılmaz ", " Uzm. Dr. ");
 
     @Test
-    void create_trimsFieldsAndSavesDoctor() {
-        when(authClient.getUser(7L)).thenReturn(DOCTOR_ACCOUNT);
-        when(doctorRepository.existsByUserId(7L)).thenReturn(false);
+    void createFromEvent_trimsFieldsAndSavesDoctor() {
+        when(doctorRepository.findByUserId(7L)).thenReturn(Optional.empty());
         when(departmentRepository.findById(3L)).thenReturn(Optional.of(cardiology));
         when(doctorRepository.save(any(Doctor.class))).thenAnswer(inv -> {
             Doctor d = inv.getArgument(0);
@@ -160,8 +155,10 @@ class DoctorServiceImplTest {
             return d;
         });
 
-        DoctorResponse result = doctorService.create(
-                new CreateDoctorRequest(7L, 3L, " Ayşe ", " Yılmaz ", " Uzm. Dr. "));
+        Long doctorId = doctorService.createFromEvent(EVENT);
+
+        // The doctor id (not the user id) goes back to auth-service
+        assertThat(doctorId).isEqualTo(1L);
 
         ArgumentCaptor<Doctor> captor = ArgumentCaptor.forClass(Doctor.class);
         verify(doctorRepository).save(captor.capture());
@@ -172,31 +169,27 @@ class DoctorServiceImplTest {
         assertThat(saved.getLastName()).isEqualTo("Yılmaz");
         assertThat(saved.getTitle()).isEqualTo("Uzm. Dr.");
         assertThat(saved.isActive()).isTrue();
-
-        assertThat(result).isEqualTo(expected);
     }
 
     @Test
-    void create_throwsDuplicateWhenUserAlreadyHasProfile() {
-        when(authClient.getUser(7L)).thenReturn(DOCTOR_ACCOUNT);
-        when(doctorRepository.existsByUserId(7L)).thenReturn(true);
+    void createFromEvent_returnsExistingIdWhenProfileAlreadyExists() {
+        // The same message can be delivered twice; the second one must change nothing,
+        // but it still returns the id so the "created" reply can be sent again
+        Doctor existing = Doctor.builder().id(42L).userId(7L).build();
+        when(doctorRepository.findByUserId(7L)).thenReturn(Optional.of(existing));
 
-        assertThatThrownBy(() -> doctorService.create(
-                new CreateDoctorRequest(7L, 3L, "Ayşe", "Yılmaz", "Uzm. Dr.")))
-                .isInstanceOf(DuplicateResourceException.class);
+        assertThat(doctorService.createFromEvent(EVENT)).isEqualTo(42L);
 
-        verifyNoInteractions(departmentRepository);
         verify(doctorRepository, never()).save(any());
+        verifyNoInteractions(departmentRepository);
     }
 
     @Test
-    void create_throwsNotFoundWhenDepartmentMissing() {
-        when(authClient.getUser(7L)).thenReturn(DOCTOR_ACCOUNT);
-        when(doctorRepository.existsByUserId(7L)).thenReturn(false);
+    void createFromEvent_throwsNotFoundWhenDepartmentMissing() {
+        when(doctorRepository.findByUserId(7L)).thenReturn(Optional.empty());
         when(departmentRepository.findById(3L)).thenReturn(Optional.empty());
 
-        assertThatThrownBy(() -> doctorService.create(
-                new CreateDoctorRequest(7L, 3L, "Ayşe", "Yılmaz", "Uzm. Dr.")))
+        assertThatThrownBy(() -> doctorService.createFromEvent(EVENT))
                 .isInstanceOf(ResourceNotFoundException.class)
                 .hasMessageContaining("3");
 
@@ -204,66 +197,13 @@ class DoctorServiceImplTest {
     }
 
     @Test
-    void create_throwsNotFoundWhenDepartmentInactive() {
-        when(authClient.getUser(7L)).thenReturn(DOCTOR_ACCOUNT);
+    void createFromEvent_throwsNotFoundWhenDepartmentInactive() {
         cardiology.setActive(false);
-        when(doctorRepository.existsByUserId(7L)).thenReturn(false);
+        when(doctorRepository.findByUserId(7L)).thenReturn(Optional.empty());
         when(departmentRepository.findById(3L)).thenReturn(Optional.of(cardiology));
 
-        assertThatThrownBy(() -> doctorService.create(
-                new CreateDoctorRequest(7L, 3L, "Ayşe", "Yılmaz", "Uzm. Dr.")))
+        assertThatThrownBy(() -> doctorService.createFromEvent(EVENT))
                 .isInstanceOf(ResourceNotFoundException.class);
-
-        verify(doctorRepository, never()).save(any());
-    }
-
-    @Test
-    void create_throwsInvalidAccountWhenUserDoesNotExist() {
-        when(authClient.getUser(7L)).thenThrow(HttpClientErrorException.create(
-                HttpStatus.NOT_FOUND, "Not Found", null, null, null));
-
-        assertThatThrownBy(() -> doctorService.create(
-                new CreateDoctorRequest(7L, 3L, "Ayşe", "Yılmaz", "Uzm. Dr.")))
-                .isInstanceOf(InvalidDoctorAccountException.class)
-                .hasMessageContaining("7");
-
-        verifyNoInteractions(doctorRepository, departmentRepository);
-    }
-
-    @Test
-    void create_throwsInvalidAccountWhenUserIsNotADoctor() {
-        when(authClient.getUser(7L)).thenReturn(new AuthUser(7L, "hasta@example.com", Role.PATIENT));
-
-        assertThatThrownBy(() -> doctorService.create(
-                new CreateDoctorRequest(7L, 3L, "Ayşe", "Yılmaz", "Uzm. Dr.")))
-                .isInstanceOf(InvalidDoctorAccountException.class)
-                .hasMessage("Bu kullanıcı doktor hesabı değil");
-
-        verifyNoInteractions(doctorRepository, departmentRepository);
-    }
-
-    @Test
-    void create_throwsUnavailableWhenAuthServiceIsDown() {
-        ResourceAccessException down = new ResourceAccessException("Connection refused");
-        when(authClient.getUser(7L)).thenThrow(down);
-
-        assertThatThrownBy(() -> doctorService.create(
-                new CreateDoctorRequest(7L, 3L, "Ayşe", "Yılmaz", "Uzm. Dr.")))
-                .isInstanceOf(AuthServiceUnavailableException.class)
-                .hasCause(down)
-                .hasMessageNotContaining("Connection refused");   // internal detail stays in the log
-
-        verifyNoInteractions(doctorRepository, departmentRepository);
-    }
-
-    @Test
-    void create_throwsUnavailableWhenAuthServiceFails() {
-        when(authClient.getUser(7L)).thenThrow(HttpServerErrorException.create(
-                HttpStatus.INTERNAL_SERVER_ERROR, "Internal Server Error", null, null, null));
-
-        assertThatThrownBy(() -> doctorService.create(
-                new CreateDoctorRequest(7L, 3L, "Ayşe", "Yılmaz", "Uzm. Dr.")))
-                .isInstanceOf(AuthServiceUnavailableException.class);
 
         verify(doctorRepository, never()).save(any());
     }

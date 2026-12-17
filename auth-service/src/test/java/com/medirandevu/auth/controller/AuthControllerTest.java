@@ -8,6 +8,7 @@ import com.medirandevu.auth.dto.UpdateUserRequest;
 import com.medirandevu.auth.dto.UserResponse;
 import com.medirandevu.auth.exception.EmailAlreadyExistsException;
 import com.medirandevu.auth.exception.IncorrectPasswordException;
+import com.medirandevu.auth.exception.AccountPendingException;
 import com.medirandevu.auth.exception.InvalidCredentialsException;
 import com.medirandevu.auth.exception.UserNotFoundException;
 import com.medirandevu.auth.service.classes.CookieService;
@@ -162,6 +163,19 @@ class AuthControllerTest {
                         .content("{\"email\":\"ali@example.com\",\"password\":\"wrong\"}"))
                 .andExpect(status().isUnauthorized())
                 .andExpect(jsonPath("$.title").value("Invalid credentials"))
+                .andExpect(header().doesNotExist(HttpHeaders.SET_COOKIE));
+    }
+
+    @Test
+    void login_returns403WithTurkishDetailWhileProfilePending() throws Exception {
+        when(authService.login(any())).thenThrow(new AccountPendingException());
+
+        mockMvc.perform(post("/api/auth/login")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"email\":\"doktor@example.com\",\"password\":\"secret12\"}"))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.title").value("Account pending"))
+                .andExpect(jsonPath("$.detail").value("Hesabınız hazırlanıyor. Lütfen birkaç saniye sonra tekrar deneyin."))
                 .andExpect(header().doesNotExist(HttpHeaders.SET_COOKIE));
     }
 

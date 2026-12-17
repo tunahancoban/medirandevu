@@ -5,9 +5,8 @@ import org.springframework.data.domain.Sort;
 import org.springframework.data.domain.PageRequest;
 import com.medirandevu.doctor_service.config.GlobalExceptionHandler;
 import com.medirandevu.doctor_service.dto.*;
-import com.medirandevu.doctor_service.exception.AuthServiceUnavailableException;
+import com.medirandevu.doctor_service.exception.DoctorInactiveException;
 import com.medirandevu.common.error.DuplicateResourceException;
-import com.medirandevu.doctor_service.exception.InvalidDoctorAccountException;
 import org.springframework.web.client.ResourceAccessException;
 import com.medirandevu.doctor_service.exception.InvalidScheduleException;
 import com.medirandevu.doctor_service.exception.DoctorProfileMissingException;
@@ -205,6 +204,31 @@ class DoctorControllerTest {
                 .andExpect(jsonPath("$.doctorUserId").value(4));
     }
 
+    // Provider side of the contract with appointment-service (its DoctorClientTest reads this shape)
+    @Test
+    void validateSlot_invalidAnswerHasReasonAndNoEnd() throws Exception {
+        LocalDateTime start = LocalDateTime.of(2026, 12, 7, 9, 0);
+        when(scheduleService.validateSlot(1L, start))
+                .thenReturn(SlotValidationResponse.invalid(start, "Doktor bu tarihte çalışmıyor"));
+
+        mockMvc.perform(get("/api/doctors/1/slots/validate").param("start", "2026-12-07T09:00"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.valid").value(false))
+                .andExpect(jsonPath("$.reason").value("Doktor bu tarihte çalışmıyor"))
+                .andExpect(jsonPath("$.end").doesNotExist())
+                .andExpect(jsonPath("$.doctorUserId").doesNotExist());
+    }
+
+    // appointment-service turns exactly this 409 into its own DoctorInactiveException
+    @Test
+    void getSlots_returns409ForInactiveDoctor() throws Exception {
+        when(scheduleService.getSlots(eq(270L), any())).thenThrow(new DoctorInactiveException("Doktor aktif değil: 270"));
+
+        mockMvc.perform(get("/api/doctors/270/slots").param("date", "2026-11-27"))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.title").value("Doctor inactive"));
+    }
+
     @Test
     void validateSlot_returns400WhenStartIsDateOnly() throws Exception {
         mockMvc.perform(get("/api/doctors/1/slots/validate").param("start", "2026-12-07"))
@@ -249,84 +273,6 @@ class DoctorControllerTest {
                 .andExpect(jsonPath("$.detail").value("Parametre değeri geçersiz: id"));
 
         verifyNoInteractions(doctorService);
-    }
-
-    // ---------- create ----------
-
-    @Test
-    void createDoctor_returns201() throws Exception {
-        when(doctorService.create(new CreateDoctorRequest(7L, 3L, "Ayşe", "Yılmaz", "Uzm. Dr.")))
-                .thenReturn(DOCTOR);
-
-        mockMvc.perform(post("/api/doctors")
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content("""
-                                {"userId":7,"departmentId":3,"firstName":"Ayşe",
-                                 "lastName":"Yılmaz","title":"Uzm. Dr."}
-                                """))
-                .andExpect(status().isCreated())
-                .andExpect(jsonPath("$.id").value(1));
-    }
-
-    @Test
-    void createDoctor_returns400WithFieldErrors() throws Exception {
-        mockMvc.perform(post("/api/doctors")
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"userId\":-1,\"firstName\":\"\"}"))
-                .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.errors.userId").exists())
-                .andExpect(jsonPath("$.errors.departmentId").exists())
-                .andExpect(jsonPath("$.errors.firstName").exists())
-                .andExpect(jsonPath("$.errors.lastName").exists())
-                .andExpect(jsonPath("$.errors.title").exists());
-
-        verifyNoInteractions(doctorService);
-    }
-
-    @Test
-    void createDoctor_returns409WhenProfileExists() throws Exception {
-        when(doctorService.create(any()))
-                .thenThrow(new DuplicateResourceException("Bu kullanıcıya ait doktor profili zaten var"));
-
-        mockMvc.perform(post("/api/doctors")
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content("""
-                                {"userId":7,"departmentId":3,"firstName":"Ayşe",
-                                 "lastName":"Yılmaz","title":"Uzm. Dr."}
-                                """))
-                .andExpect(status().isConflict());
-    }
-
-    @Test
-    void createDoctor_returns422WhenUserIsNotADoctorAccount() throws Exception {
-        when(doctorService.create(any()))
-                .thenThrow(new InvalidDoctorAccountException("Bu kullanıcı doktor hesabı değil"));
-
-        mockMvc.perform(post("/api/doctors")
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content("""
-                                {"userId":7,"departmentId":3,"firstName":"Ayşe",
-                                 "lastName":"Yılmaz","title":"Uzm. Dr."}
-                                """))
-                .andExpect(status().isUnprocessableContent())
-                .andExpect(jsonPath("$.title").value("Invalid doctor account"))
-                .andExpect(jsonPath("$.detail").value("Bu kullanıcı doktor hesabı değil"));
-    }
-
-    @Test
-    void createDoctor_returns503WithoutInternalDetailsWhenAuthServiceIsDown() throws Exception {
-        when(doctorService.create(any())).thenThrow(new AuthServiceUnavailableException(
-                new ResourceAccessException("I/O error on GET request for http://localhost:8081/internal/users/7")));
-
-        mockMvc.perform(post("/api/doctors")
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content("""
-                                {"userId":7,"departmentId":3,"firstName":"Ayşe",
-                                 "lastName":"Yılmaz","title":"Uzm. Dr."}
-                                """))
-                .andExpect(status().isServiceUnavailable())
-                .andExpect(jsonPath("$.title").value("Service unavailable"))
-                .andExpect(jsonPath("$.detail").value("Kimlik servisine şu an ulaşılamıyor, lütfen tekrar deneyin"));
     }
 
     // ---------- /me ----------

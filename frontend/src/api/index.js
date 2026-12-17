@@ -61,9 +61,8 @@ export const adminApi = {
   doctors: ({ q, page = 0, size = 20, sortBy = 'lastName', ascending = true } = {}) =>
     request('/api/doctors/all', { query: { q, page, size, sortBy, ascending } }),
   updateDoctor: (doctorId, doctor) => request(`/api/doctors/${id(doctorId)}`, { method: 'PUT', body: doctor }),
-  createDoctorAccount: (email, password) =>
-    request('/api/auth/doctors', { method: 'POST', body: { email, password } }),
-  createDoctorProfile: (profile) => request('/api/doctors', { method: 'POST', body: profile }),
+  // Also carries the profile fields: doctor-service creates the profile from them (Kafka)
+  createDoctorAccount: (account) => request('/api/auth/doctors', { method: 'POST', body: account }),
   // Accounts (id, email, role) by auth user id; at most 100 ids per call
   users: (userIds) => request('/api/auth/users', { query: { ids: userIds.join(',') } }),
 
