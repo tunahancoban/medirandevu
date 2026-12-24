@@ -59,16 +59,54 @@ jobs:
       - name: Build
         run: npm run build
 
-  docker:
+  # CI: builds every image, so a broken Dockerfile fails the run.
+  # CD: on a push to main (tests passed) the images are published to ghcr.io,
+  #     tagged latest and sha-<commit>; pull requests only build them.
+  images:
     runs-on: ubuntu-latest
     needs: [backend, frontend]
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: auth-service,        context: .,        dockerfile: auth-service/Dockerfile }
+          - { name: doctor-service,      context: .,        dockerfile: doctor-service/Dockerfile }
+          - { name: patient-service,     context: .,        dockerfile: patient-service/Dockerfile }
+          - { name: appointment-service, context: .,        dockerfile: appointment-service/Dockerfile }
+          - { name: api-gateway,         context: .,        dockerfile: api-gateway/Dockerfile }
+          - { name: frontend,            context: frontend, dockerfile: frontend/Dockerfile }
     steps:
       - uses: actions/checkout@v4
 
-      - name: Write .env for compose
-        run: |
-          echo "DB_USERNAME=postgres" >> .env
-          echo "DB_PASSWORD=postgres" >> .env
+      - uses: docker/setup-buildx-action@v3
 
-      - name: Build all images
-        run: docker compose --profile app build
+      - name: Log in to ghcr.io
+        if: github.event_name == 'push'
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Image names and tags
+        id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ghcr.io/${{ github.repository_owner }}/medirandevu-${{ matrix.name }}
+          tags: |
+            type=raw,value=latest,enable={{is_default_branch}}
+            type=sha
+
+      - name: Build (and push on main)
+        uses: docker/build-push-action@v6
+        with:
+          context: ${{ matrix.context }}
+          file: ${{ matrix.dockerfile }}
+          push: ${{ github.event_name == 'push' }}
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha,scope=${{ matrix.name }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.name }}
