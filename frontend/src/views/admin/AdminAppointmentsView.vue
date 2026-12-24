@@ -1,11 +1,11 @@
 <script setup>
-import { computed, onMounted, reactive, ref } from 'vue'
+import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import DoctorPicker from '@/components/DoctorPicker.vue'
 import { useAdminStore } from '@/stores/admin'
 import { useCatalogStore } from '@/stores/catalog'
 import { usePatientDirectoryStore } from '@/stores/patientDirectory'
-import { addDays, doctorName, formatDate, formatTime, isoDate, statusLabel } from '@/utils/format'
+import { addDays, doctorName, formatDate, formatTime, idFromQuery, isoDate, statusLabel } from '@/utils/format'
 
 const admin = useAdminStore()
 const catalog = useCatalogStore()
@@ -14,13 +14,14 @@ const route = useRoute()
 const router = useRouter()
 
 const today = isoDate()
-const queryPatient = Number(route.query.patientId)
+// Coming from the Doctors or Patients tab: ?doctorId=7 / ?patientId=12 preselects the filter
+const queryDoctor = idFromQuery(route.query.doctorId)
 const filters = reactive({
   from: today,
   to: addDays(today, 30),
-  doctor: null, // chosen in DoctorPicker
+  doctor: null, // chosen in DoctorPicker; set from ?doctorId on mount
   status: '',
-  patientId: Number.isInteger(queryPatient) && queryPatient > 0 ? queryPatient : null,
+  patientId: idFromQuery(route.query.patientId),
 })
 
 const loading = ref(false)
@@ -52,9 +53,16 @@ async function search() {
   }
 }
 
+// Removes one filter from the URL and leaves the others
+function dropQuery(key) {
+  const query = { ...route.query }
+  delete query[key]
+  router.replace({ query })
+}
+
 function clearPatient() {
   filters.patientId = null
-  router.replace({ query: {} })
+  dropQuery('patientId') // keeps ?doctorId if there is one
   search()
 }
 
@@ -72,9 +80,19 @@ async function cancel(a) {
   }
 }
 
+// Clearing the doctor in the picker also drops ?doctorId, so a reload does not bring it back
+watch(
+  () => filters.doctor,
+  (doctor) => {
+    if (!doctor && route.query.doctorId) dropQuery('doctorId')
+  },
+)
+
 onMounted(async () => {
   try {
     if (filters.patientId) await directory.load([filters.patientId])
+    // The picker shows the doctor's name, so fetch the doctor (from the cache when known)
+    if (queryDoctor) filters.doctor = await catalog.doctor(queryDoctor)
   } catch (e) {
     error.value = e.message
   }

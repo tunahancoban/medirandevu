@@ -44,3 +44,9 @@ export function statusLabel(a, viewer) {
     ADMIN: 'Hastane iptal etti',
   }[a.cancelledBy] ?? 'İptal edildi'
 }
+
+/** A positive whole-number id from a route query value (?doctorId=7), otherwise null. */
+export function idFromQuery(value) {
+  const id = Number(value)
+  return Number.isInteger(id) && id > 0 ? id : null
+}

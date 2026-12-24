@@ -51,8 +51,8 @@ public class AuthController {
         return ResponseEntity.accepted().build();
     }
 
-    // Emails for admin lists, e.g. GET /api/auth/users?ids=3,7,12. Other services keep only the
-    // user id, so the admin panel asks here for the page it shows. Capped so one call stays small.
+    // Accounts by user id, e.g. GET /api/auth/users?ids=3,7,12. Other services keep only the user id,
+    // so the admin panel asks here for an email (today: the doctor being edited). Capped so one call stays small.
     @GetMapping("/users")
     @PreAuthorize("hasRole('ADMIN')")
     public ResponseEntity<List<UserResponse>> getUsers(@RequestParam @NotEmpty @Size(max = 100) List<Long> ids) {

@@ -103,39 +103,43 @@ describe('admin store', () => {
     expect(admin.doctorPage.totalElements).toBe(41)
   })
 
-  it('loads the emails of the doctors on the page in one call', async () => {
-    const OTHER = { ...DOCTOR, id: 2, userId: 9 }
-    adminApi.doctors.mockResolvedValue({ content: [DOCTOR, OTHER], page: 0, size: 20, totalElements: 2, totalPages: 1 })
-    adminApi.users.mockResolvedValue([
-      { id: 4, email: 'ayse@example.com', role: 'DOCTOR' },
-      { id: 9, email: 'ali@example.com', role: 'DOCTOR' },
-    ])
-    const admin = useAdminStore()
-
-    await admin.searchDoctors()
-
-    expect(adminApi.users).toHaveBeenCalledTimes(1)
-    expect(adminApi.users).toHaveBeenCalledWith([4, 9])
-    expect(admin.doctorEmails).toEqual({ 4: 'ayse@example.com', 9: 'ali@example.com' })
-  })
-
-  it('still shows the doctors when the emails cannot be loaded', async () => {
+  it('loads a doctor page with one request, without emails', async () => {
     adminApi.doctors.mockResolvedValue({ content: [DOCTOR], page: 0, size: 20, totalElements: 1, totalPages: 1 })
-    adminApi.users.mockRejectedValueOnce(new ApiError(503))
-    const admin = useAdminStore()
 
-    await admin.searchDoctors()
+    await useAdminStore().searchDoctors()
 
-    expect(admin.doctorPage.content).toEqual([DOCTOR])
-    expect(admin.doctorEmails).toEqual({})
+    // The email is fetched only for the row being edited
+    expect(adminApi.users).not.toHaveBeenCalled()
   })
 
-  it('does not ask for emails when the page is empty', async () => {
-    adminApi.doctors.mockResolvedValue({ content: [], page: 0, size: 20, totalElements: 0, totalPages: 0 })
+  it('remembers the doctors of the page, so other tabs know their names', async () => {
+    adminApi.doctors.mockResolvedValue({ content: [DOCTOR], page: 0, size: 20, totalElements: 1, totalPages: 1 })
 
-    await useAdminStore().searchDoctors({ q: 'yok' })
+    await useAdminStore().searchDoctors()
 
-    expect(adminApi.users).not.toHaveBeenCalled()
+    // The Appointments tab, opened from this row, finds the doctor without another request
+    expect(useCatalogStore().doctorsById.get(DOCTOR.id)).toEqual(DOCTOR)
+  })
+
+  it('fetches the login email of one doctor', async () => {
+    adminApi.users.mockResolvedValue([{ id: 4, email: 'ayse@example.com', role: 'DOCTOR' }])
+
+    const email = await useAdminStore().doctorEmail(4)
+
+    expect(adminApi.users).toHaveBeenCalledWith([4])
+    expect(email).toBe('ayse@example.com')
+  })
+
+  it('gives no email, not an error, when it cannot be loaded', async () => {
+    adminApi.users.mockRejectedValueOnce(new ApiError(503))
+
+    expect(await useAdminStore().doctorEmail(4)).toBeNull()
+  })
+
+  it('gives no email for an unknown user', async () => {
+    adminApi.users.mockResolvedValue([])
+
+    expect(await useAdminStore().doctorEmail(4)).toBeNull()
   })
 
   it('finds a few doctors by name for the picker, inactive ones included', async () => {

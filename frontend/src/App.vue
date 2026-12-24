@@ -3,6 +3,7 @@ import { ref } from 'vue'
 import { RouterLink, RouterView, useRouter } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
 import { ROLES } from '@/utils/format'
+import { theme, toggleTheme } from '@/utils/theme'
 
 const auth = useAuthStore()
 const router = useRouter()
@@ -40,8 +41,18 @@ async function logout() {
       </nav>
 
       <div class="session">
+        <!-- Order: who is logged in, then the theme button, then the account buttons -->
+        <span v-if="auth.isAuthenticated" class="muted small">{{ auth.user.email }} · {{ ROLES[auth.role] ?? auth.role }}</span>
+        <button
+          type="button"
+          class="btn btn-ghost theme-toggle"
+          :aria-label="theme === 'dark' ? 'Açık temaya geç' : 'Koyu temaya geç'"
+          :title="theme === 'dark' ? 'Açık tema' : 'Koyu tema'"
+          @click="toggleTheme"
+        >
+          <span aria-hidden="true">{{ theme === 'dark' ? '☀' : '☾' }}</span>
+        </button>
         <template v-if="auth.isAuthenticated">
-          <span class="muted small">{{ auth.user.email }} · {{ ROLES[auth.role] ?? auth.role }}</span>
           <RouterLink :to="{ name: 'account' }" class="btn btn-ghost">Hesap</RouterLink>
           <button type="button" class="btn btn-ghost" :disabled="loggingOut" @click="logout">Çıkış</button>
         </template>

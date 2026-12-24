@@ -96,7 +96,7 @@ async function submit() {
 
       <div class="field">
         <button class="btn btn-block" type="submit" :disabled="!canSubmit">
-          {{ saving ? 'Kaydediliyor…' : 'Kaydet' }}
+          {{ saving ? 'Kaydediliyor' : 'Kaydet' }}
         </button>
       </div>
     </form>

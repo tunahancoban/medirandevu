@@ -11,26 +11,23 @@ export const useAdminStore = defineStore('admin', () => {
   // The page shown on the Doctors tab. There is no "all doctors" list: names elsewhere come
   // from the catalog cache, and the appointment filter searches by name (DoctorPicker).
   const doctorPage = ref(emptyPage())
-  // auth user id -> email, for the doctors on the current page (doctor-service keeps no email)
-  const doctorEmails = ref({})
-
   async function searchDoctors({ q, page = 0 } = {}) {
     doctorPage.value = await adminApi.doctors({ q, page, size: doctorPage.value.size })
-    await loadDoctorEmails()
+    // Known names for other screens, e.g. the Appointments tab opened from a row's link
+    useCatalogStore().remember(doctorPage.value.content)
   }
 
-  // A missing email must not hide the list: on failure the table just shows no emails.
-  async function loadDoctorEmails() {
-    const ids = [...new Set(doctorPage.value.content.map((d) => d.userId))]
-    if (ids.length === 0) {
-      doctorEmails.value = {}
-      return
-    }
+  /**
+   * The login email of one doctor, shown while their row is being edited. doctor-service keeps
+   * only the user id; the email lives in auth-service. Null when it cannot be loaded: the edit
+   * form must work without it.
+   */
+  async function doctorEmail(userId) {
     try {
-      const users = await adminApi.users(ids)
-      doctorEmails.value = Object.fromEntries(users.map((u) => [u.id, u.email]))
+      const [user] = await adminApi.users([userId])
+      return user?.email ?? null
     } catch {
-      doctorEmails.value = {}
+      return null
     }
   }
 
@@ -119,7 +116,6 @@ export const useAdminStore = defineStore('admin', () => {
   }
 
   function reset() {
-    doctorEmails.value = {}
     doctorPage.value = emptyPage()
     pendingDoctors.value = []
     appointments.value = []
@@ -127,7 +123,7 @@ export const useAdminStore = defineStore('admin', () => {
   }
 
   return {
-    doctorPage, doctorEmails, searchDoctors, findDoctors, updateDoctor, createDoctor,
+    doctorPage, searchDoctors, doctorEmail, findDoctors, updateDoctor, createDoctor,
     pendingDoctors, loadPendingDoctors, retryDoctorProfile,
     createDepartment,
     appointments, searchAppointments, cancelAppointment,

@@ -1,21 +1,65 @@
 :root {
+  /* Light theme (default). Dark theme: the [data-theme='dark'] block below redefines these. */
+  color-scheme: light;
   --bg: #f6f7f9;
   --surface: #ffffff;
   --border: #e2e5ea;
   --text: #1d2330;
   --muted: #667085;
-  --primary: #1f6feb;
-  --primary-dark: #1757c2;
+  --primary: #1f6feb;          /* links, accents, focus */
+  --primary-dark: #1757c2;     /* text on --primary-soft */
   --primary-soft: #e8f0fe;
+  --primary-solid: #1f6feb;    /* filled buttons, with --on-primary text */
+  --primary-solid-hover: #1757c2;
+  --on-primary: #ffffff;
   --danger: #c0362c;
   --danger-soft: #fdecea;
+  --danger-border: #f5c6c2;
   --success: #1a7f4b;
   --success-soft: #e6f4ec;
+  --success-border: #bfe3cf;
+  --info-border: #c9dafc;
+  --warning: #8a5a00;
+  --warning-soft: #fdf3e1;
+  --neutral-soft: #eef0f3;
+  --switch-off: #c9ced6;
+  --knob: #ffffff;
+  --shadow: rgb(0 0 0 / 0.08);
   --radius: 8px;
   font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
   color: var(--text);
   background: var(--bg);
   line-height: 1.5;
+}
+
+/* Dark theme: set on <html> by public/theme-init.js (before the first paint) and utils/theme.js.
+   color-scheme makes the browser draw date pickers, selects and scrollbars dark as well. */
+:root[data-theme='dark'] {
+  color-scheme: dark;
+  --bg: #0f1318;
+  --surface: #171c23;
+  --border: #2b323d;
+  --text: #e6e9ef;
+  --muted: #9aa4b2;
+  --primary: #6ea8ff;
+  --primary-dark: #a9c8ff;
+  --primary-soft: #1b2b45;
+  --primary-solid: #2f6fde;    /* white text on it keeps a 4.5:1 contrast */
+  --primary-solid-hover: #3d7cf0;
+  --on-primary: #ffffff;
+  --danger: #ff8a80;
+  --danger-soft: #3a1d1b;
+  --danger-border: #5c2a26;
+  --success: #5fd39a;
+  --success-soft: #15301f;
+  --success-border: #24523a;
+  --info-border: #2a4170;
+  --warning: #f0b648;
+  --warning-soft: #352a10;
+  --neutral-soft: #242b35;
+  --switch-off: #3a4250;
+  --knob: #e6e9ef;
+  --shadow: rgb(0 0 0 / 0.4);
 }
 
 * { box-sizing: border-box; }
@@ -44,6 +88,7 @@ a:hover { text-decoration: underline; }
 .nav a { color: var(--muted); }
 .nav a.router-link-exact-active { color: var(--text); font-weight: 600; }
 .session { display: flex; align-items: center; gap: 0.5rem; }
+.theme-toggle { font-size: 1.05rem; line-height: 1; padding: 0.45rem 0.6rem; }
 
 /* Cards and lists */
 .card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 1.25rem; }
@@ -72,9 +117,9 @@ input:focus, select:focus { outline: 2px solid var(--primary-soft); border-color
 .btn {
   display: inline-flex; align-items: center; justify-content: center; gap: 0.4rem;
   font: inherit; font-weight: 500; padding: 0.5rem 0.95rem; border-radius: var(--radius);
-  border: 1px solid var(--primary); background: var(--primary); color: #fff; cursor: pointer;
+  border: 1px solid var(--primary-solid); background: var(--primary-solid); color: var(--on-primary); cursor: pointer;
 }
-.btn:hover { background: var(--primary-dark); text-decoration: none; }
+.btn:hover { background: var(--primary-solid-hover); border-color: var(--primary-solid-hover); text-decoration: none; }
 .btn:disabled { opacity: 0.6; cursor: not-allowed; }
 .btn-ghost { background: transparent; color: var(--primary); }
 .btn-ghost:hover { background: var(--primary-soft); }
@@ -84,18 +129,18 @@ input:focus, select:focus { outline: 2px solid var(--primary-soft); border-color
 
 /* Slots */
 .slots { display: grid; gap: 0.5rem; grid-template-columns: repeat(auto-fill, minmax(84px, 1fr)); }
-.slot { font: inherit; padding: 0.5rem; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); cursor: pointer; }
+.slot { font: inherit; padding: 0.5rem; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); color: var(--text); cursor: pointer; }
 .slot:hover { border-color: var(--primary); }
-.slot[aria-pressed='true'] { background: var(--primary); border-color: var(--primary); color: #fff; }
+.slot[aria-pressed='true'] { background: var(--primary-solid); border-color: var(--primary-solid); color: var(--on-primary); }
 
 /* Messages */
 .alert { padding: 0.75rem 1rem; border-radius: var(--radius); border: 1px solid transparent; }
-.alert-error { background: var(--danger-soft); color: var(--danger); border-color: #f5c6c2; }
-.alert-success { background: var(--success-soft); color: var(--success); border-color: #bfe3cf; }
-.alert-info { background: var(--primary-soft); color: var(--primary-dark); border-color: #c9dafc; }
+.alert-error { background: var(--danger-soft); color: var(--danger); border-color: var(--danger-border); }
+.alert-success { background: var(--success-soft); color: var(--success); border-color: var(--success-border); }
+.alert-info { background: var(--primary-soft); color: var(--primary-dark); border-color: var(--info-border); }
 .badge { display: inline-block; font-size: 0.75rem; font-weight: 600; padding: 0.1rem 0.5rem; border-radius: 999px; }
 .badge-booked { background: var(--success-soft); color: var(--success); }
-.badge-cancelled { background: #eef0f3; color: var(--muted); }
+.badge-cancelled { background: var(--neutral-soft); color: var(--muted); }
 
 /* Layout helpers (no inline styles: the production CSP blocks them) */
 .medium { max-width: 640px; }
@@ -121,7 +166,7 @@ tr.editing > td { background: var(--bg); }
 .checkbox input { width: auto; }
 .chip { display: inline-flex; align-items: center; gap: 0.35rem; background: var(--primary-soft); color: var(--primary-dark); border-radius: 999px; padding: 0.15rem 0.35rem 0.15rem 0.7rem; font-size: 0.85rem; }
 .chip button { border: 0; background: transparent; color: inherit; cursor: pointer; font-size: 1rem; line-height: 1; }
-.badge-inactive { background: #fdf3e1; color: #8a5a00; }
+.badge-inactive { background: var(--warning-soft); color: var(--warning); }
 .badge-stuck { background: var(--danger-soft); color: var(--danger); }
 .pager { display: flex; gap: 0.75rem; align-items: center; justify-content: flex-end; margin-top: 0.75rem; }
 .grow { flex: 1; }
@@ -150,9 +195,9 @@ tr.editing > td { background: var(--bg); }
 /* Toggle switch (a styled checkbox) */
 .switch { display: inline-flex; align-items: center; gap: 0.6rem; cursor: pointer; margin: 0; font-weight: 400; }
 .switch input { position: absolute; opacity: 0; width: 1px; height: 1px; }
-.switch-track { width: 2.25rem; height: 1.3rem; border-radius: 999px; background: #c9ced6; position: relative; transition: background 0.15s; flex: none; }
-.switch-track::after { content: ''; position: absolute; top: 0.15rem; left: 0.15rem; width: 1rem; height: 1rem; border-radius: 50%; background: #fff; transition: transform 0.15s; }
-.switch input:checked + .switch-track { background: var(--primary); }
+.switch-track { width: 2.25rem; height: 1.3rem; border-radius: 999px; background: var(--switch-off); position: relative; transition: background 0.15s; flex: none; }
+.switch-track::after { content: ''; position: absolute; top: 0.15rem; left: 0.15rem; width: 1rem; height: 1rem; border-radius: 50%; background: var(--knob); transition: transform 0.15s; }
+.switch input:checked + .switch-track { background: var(--primary-solid); }
 .switch input:checked + .switch-track::after { transform: translateX(0.95rem); }
 .switch input:focus-visible + .switch-track { outline: 2px solid var(--primary); outline-offset: 2px; }
 
@@ -183,7 +228,7 @@ h3 { font-size: 1rem; margin: 0 0 0.35rem; }
 .picker-list {
   position: absolute; z-index: 10; left: 0; right: 0; top: 100%; margin: 0.25rem 0 0; padding: 0.25rem 0;
   list-style: none; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius);
-  box-shadow: 0 6px 18px rgb(0 0 0 / 0.08); max-height: 18rem; overflow-y: auto;
+  box-shadow: 0 6px 18px var(--shadow); max-height: 18rem; overflow-y: auto;
 }
 .picker-option { display: flex; flex-direction: column; padding: 0.45rem 0.75rem; cursor: pointer; }
 .picker-option.active, .picker-option:hover { background: var(--primary-soft); }

@@ -1,33 +1,38 @@
-# Build from the project root, so common/ is inside the build context:
-#   docker build -f doctor-service/Dockerfile -t medirandevu/doctor-service .
-
-FROM eclipse-temurin:21-jdk AS build
+FROM eclipse-temurin:21-jdk-alpine AS build
 WORKDIR /app
 
-# Maven wrapper from the root
 COPY mvnw ./
 COPY .mvn .mvn
 RUN chmod +x mvnw
 
-# 1) common first: the service depends on it (installed into this stage's ~/.m2)
 COPY common common
 RUN ./mvnw -q -f common/pom.xml install -DskipTests
 
-# 2) dependencies of the service, in their own layer: rebuilt only when pom.xml changes
 COPY doctor-service/pom.xml doctor-service/pom.xml
 RUN ./mvnw -q -f doctor-service/pom.xml dependency:go-offline
 
-# 3) the code
 COPY doctor-service/src doctor-service/src
 RUN ./mvnw -q -f doctor-service/pom.xml package -DskipTests
 
-FROM eclipse-temurin:21-jre
+RUN java -Djarmode=tools -jar doctor-service/target/*.jar extract --destination extracted
+
+RUN jdeps --ignore-missing-deps --multi-release 21 --print-module-deps \
+        --class-path "$(find extracted/lib -name '*.jar' | tr '\n' ':')" extracted/*.jar > modules.txt \
+ && jlink --add-modules "$(cat modules.txt),jdk.crypto.ec,jdk.localedata" --include-locales=en,tr \
+        --strip-debug --no-man-pages --no-header-files --compress=zip-6 --output jre
+
+FROM alpine:3.22
+
+RUN adduser -S -u 1001 spring
+
+COPY --from=build /app/jre /opt/jre
+ENV JAVA_HOME=/opt/jre PATH="/opt/jre/bin:$PATH"
+
 WORKDIR /app
 
-RUN useradd --system --uid 1001 spring
+COPY --from=build /app/extracted/lib lib
+COPY --from=build /app/extracted/*.jar app.jar
+
 USER spring
-
-COPY --from=build /app/doctor-service/target/*.jar app.jar
-
 EXPOSE 8084
 ENTRYPOINT ["java", "-XX:MaxRAMPercentage=75", "-jar", "app.jar"]

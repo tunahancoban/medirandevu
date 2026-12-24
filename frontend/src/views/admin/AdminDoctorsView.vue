@@ -1,5 +1,6 @@
 <script setup>
 import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
+import { RouterLink } from 'vue-router'
 import PagerNav from '@/components/PagerNav.vue'
 import { useAdminStore } from '@/stores/admin'
 import { useCatalogStore } from '@/stores/catalog'
@@ -84,11 +85,22 @@ const edit = reactive({ title: '', firstName: '', lastName: '', departmentId: ''
 const editErrors = ref({})
 const saving = ref(false)
 
-function startEdit(d) {
+// Login email of the doctor being edited: fetched on demand, not for the whole list
+const editEmail = ref(null)
+const editEmailLoading = ref(false)
+
+async function startEdit(d) {
   editingId.value = d.id
   Object.assign(edit, { title: d.title, firstName: d.firstName, lastName: d.lastName, departmentId: d.departmentId, active: d.active })
   editErrors.value = {}
   notice.value = ''
+  editEmail.value = null
+  editEmailLoading.value = true
+  const email = await admin.doctorEmail(d.userId)
+  // The admin may have closed this row or opened another one meanwhile
+  if (editingId.value !== d.id) return
+  editEmail.value = email
+  editEmailLoading.value = false
 }
 
 async function saveEdit(d) {
@@ -256,27 +268,36 @@ onMounted(async () => {
       <p v-else-if="admin.doctorPage.content.length === 0" class="muted">Doktor bulunamadı.</p>
       <table v-else>
         <thead>
-          <tr><th>Doktor</th><th>E-posta</th><th>Bölüm</th><th>Durum</th><th></th></tr>
+          <tr><th>Doktor</th><th>Bölüm</th><th>Durum</th><th></th></tr>
         </thead>
         <tbody>
           <template v-for="d in admin.doctorPage.content" :key="d.id">
             <tr v-if="editingId !== d.id">
               <td>{{ doctorName(d) }}</td>
-              <td class="muted small">{{ admin.doctorEmails[d.userId] ?? '—' }}</td>
               <td>{{ d.departmentName }}</td>
               <td>
                 <span v-if="d.active" class="badge badge-booked">Aktif</span>
                 <span v-else class="badge badge-inactive">Pasif</span>
               </td>
               <td class="actions">
+                <!-- By id, not name: two doctors may share a name -->
+                <RouterLink class="btn btn-ghost btn-sm" :to="{ name: 'admin-appointments', query: { doctorId: d.id } }">
+                  Randevuları
+                </RouterLink>
                 <button type="button" class="btn btn-ghost btn-sm" :disabled="editingId !== null" @click="startEdit(d)">
                   Düzenle
                 </button>
               </td>
             </tr>
             <tr v-else class="editing">
-              <td colspan="5">
+              <td colspan="4">
                 <form class="stack" novalidate @submit.prevent="saveEdit(d)">
+                  <p class="muted small" aria-live="polite">
+                    Giriş e-postası:
+                    <span v-if="editEmailLoading">yükleniyor…</span>
+                    <strong v-else-if="editEmail">{{ editEmail }}</strong>
+                    <span v-else>alınamadı</span>
+                  </p>
                   <div class="fields-2">
                     <div class="field">
                       <label :for="`title-${d.id}`">Unvan</label>

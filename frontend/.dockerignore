@@ -1,0 +1,5 @@
+# Not needed in the image (npm ci and the build create them inside)
+node_modules
+dist
+coverage
+.vite
