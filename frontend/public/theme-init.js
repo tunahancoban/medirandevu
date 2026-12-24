@@ -5,7 +5,7 @@
   var theme = null
   try {
     theme = localStorage.getItem('theme')
-  } catch (e) {
+  } catch {
     /* storage blocked */
   }
   if (theme !== 'dark' && theme !== 'light') {

@@ -94,18 +94,11 @@ Start only PostgreSQL and Kafka in Docker:
 docker compose up -d
 ```
 
-Then run the services from the IDE, or all of them in the background with the script:
-
-```bash
-./scripts/start-all.sh               # services and frontend; logs in logs/
-./scripts/stop-all.sh                # stop them
-```
-
-To run a single service or the frontend by hand:
+Then run the services from the IDE, or one by one from a terminal:
 
 ```bash
 ./mvnw -pl common install -DskipTests          # once, and after every change in common
-cd auth-service && ../mvnw spring-boot:run
+cd auth-service && ../mvnw spring-boot:run     # the same for the other services
 
 cd frontend && npm install && npm run dev      # http://localhost:5173
 ```
@@ -115,19 +108,6 @@ http://localhost:8080/swagger-ui.html.
 
 Do not run the services in the IDE and in Docker at the same time: both would join the same
 Kafka consumer groups.
-
-## Demo data
-
-With the app running, the seed script adds departments, 40 doctors with working hours and 40
-patients through the API:
-
-```bash
-python3 scripts/seed_demo_data.py                                   # development (gateway on 8080)
-GATEWAY_URL=http://localhost:8000 python3 scripts/seed_demo_data.py # Docker
-```
-
-It logs in with `ADMIN_EMAIL` and `ADMIN_PASSWORD` from the environment. The demo accounts and
-their passwords are listed at the top of the script. They are for local development only.
 
 ## Tests
 
@@ -153,7 +133,6 @@ appointment-service/   appointments
 common/                shared library
 frontend/              Vue app, Dockerfile and nginx config
 docker/postgres/       creates the four databases on first start
-scripts/               start/stop helpers and demo data
 docker-compose.yaml    PostgreSQL, Kafka and (profile "app") the application
 .env.example           configuration variables
 ```
